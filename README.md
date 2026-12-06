@@ -10,7 +10,7 @@
   <strong>An animated desktop companion and a smart taskbar for Windows.</strong>
 </p>
 <p align="center">
-  <a href="https://github.com/Sevek7/Buzu/releases"><strong>Releases</strong></a>
+  <a href="https://github.com/Sevek7/Buzu/releases/tag/v0.1.1"><strong>Download for Windows</strong></a>
   · <a href="#smart-taskbar">Smart Taskbar</a>
   · <a href="#meet-buzu">Meet Buzu</a>
   · <a href="#build-from-source">Build from source</a>
@@ -74,7 +74,7 @@ To bring back the Windows taskbar, switch off Buzu Taskbar or press <kbd>Ctrl</k
 
 ## Windows preview
 
-The [build steps below](#build-from-source) produce a Windows 10 or 11 x64 installer. The packaged **0.1.1 Windows Preview** and its checksum will be available from [GitHub Releases](https://github.com/Sevek7/Buzu/releases) once published. The unsigned installer is about **54 MiB**. Setup runs offline when Microsoft Edge WebView2 is already installed. Otherwise, Setup needs an internet connection to fetch it.
+Download [Buzu 0.1.1 for Windows](https://github.com/Sevek7/Buzu/releases/download/v0.1.1/Buzu_0.1.1_x64-setup.exe) for Windows 10 or 11 x64. The unsigned installer is about **54 MiB**, and the [release page](https://github.com/Sevek7/Buzu/releases/tag/v0.1.1) includes its SHA-256 checksum. Setup runs offline when Microsoft Edge WebView2 is already installed. Otherwise, Setup needs an internet connection to fetch it.
 
 Pick your chat model in **Settings → AI Models** and your voice transcription model in **Speech Models**. Buzu keeps local models and settings under your Windows account and sends requests to a cloud provider when you choose one. You can turn on **Privacy Shield** in Settings.
 
