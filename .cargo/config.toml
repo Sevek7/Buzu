@@ -1,0 +1,4 @@
+# Project-local artifacts; avoid saturating the user's workstation on a cold build.
+[build]
+target-dir = "src-tauri/target"
+jobs = 2

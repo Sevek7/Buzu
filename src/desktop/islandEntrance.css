@@ -1,0 +1,71 @@
+/* One launch. Native height is reserved once for the cinematic variant. No permanent compositor hints,
+   filters, loops or additional character instance. All art unmounts at settle. */
+.island.awaiting-arrival{visibility:hidden;transition:none}
+.island.is-arriving{transition:none;animation:buzu-arrival 6.4s cubic-bezier(.22,1,.36,1) both}
+.arrival-art{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:3;color:#e5d2ff;direction:ltr}
+.is-arriving .compact-content{animation:buzu-arrival-content 6.4s both}
+.is-arriving:not(.is-floating) .island-character{animation:buzu-arrival-character 6.4s cubic-bezier(.22,1,.36,1) both;transform-origin:50% 60%}
+.arrival-seed{position:absolute;left:calc(50% - 12px);top:8px;width:24px;height:46px;animation:buzu-arrival-seed 6.4s cubic-bezier(.22,1,.36,1) both}
+.arrival-seed svg{display:block;width:100%;height:100%}
+.arrival-orbit{position:absolute;left:calc(50% - 45px);top:9px;width:90px;height:44px;border:1px solid transparent;border-top-color:#b18add;border-bottom-color:#efd59b;border-radius:50%;animation:buzu-arrival-orbit 6.4s ease-out both}
+.orbit-two{rotate:55deg;animation-delay:80ms}
+.arrival-mote{position:absolute;left:50%;top:30px;width:3px;height:3px;border-radius:50%;background:#ffdb88;animation:buzu-arrival-mote 6.4s cubic-bezier(.16,.8,.3,1) both}
+.mote-one{--dx:-78px;--dy:-14px}.mote-two{--dx:77px;--dy:17px;animation-delay:70ms}.mote-three{--dx:-57px;--dy:22px;background:#d3b5ff;animation-delay:110ms}.mote-four{--dx:58px;--dy:-24px;background:#d3b5ff;animation-delay:150ms}
+.arrival-greeting{position:absolute;left:calc(var(--buzu-width,48px) + 30px);right:16px;top:17px;display:flex;flex-direction:column;align-items:flex-start;gap:3px;white-space:nowrap;animation:buzu-arrival-greeting 6.4s both}
+.arrival-greeting strong{font-size:12px;line-height:15px;font-weight:550;letter-spacing:.1px;color:#efe2ff}.arrival-greeting span{font-size:10px;line-height:13px;color:#b7a4c5}
+@keyframes buzu-arrival{0%,8%{clip-path:inset(10px calc(50% - 23px) round 24px)}32%,100%{clip-path:inset(0 round 0)}}
+@keyframes buzu-arrival-seed{0%{opacity:0;transform:scale(.12) rotate(-80deg)}12%{opacity:1;transform:scale(.8) rotate(0)}25%{opacity:1;transform:scale(1.08) rotate(85deg)}40%,100%{opacity:0;transform:scale(.25) rotate(180deg)}}
+@keyframes buzu-arrival-orbit{0%,9%{opacity:0;transform:scale(.3) rotate(-45deg)}20%{opacity:.85}43%{opacity:0;transform:scale(1.8) rotate(95deg)}100%{opacity:0;transform:scale(1.8) rotate(95deg)}}
+@keyframes buzu-arrival-mote{0%,15%{opacity:0;transform:translate(0,0) scale(.1)}24%{opacity:1}52%,100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.3)}}
+@keyframes buzu-arrival-character{0%,23%{opacity:0;transform:translateX(calc(var(--compact-width)/2 - var(--buzu-width,48px)/2 - 12px)) translateY(9px) scale(.65)}42%{opacity:1;transform:translateX(calc(var(--compact-width)/2 - var(--buzu-width,48px)/2 - 12px)) translateY(-1px) scale(1.08)}53%{opacity:1;transform:translateX(calc(var(--compact-width)/2 - var(--buzu-width,48px)/2 - 12px)) translateY(0) scale(1)}76%,100%{opacity:1;transform:translateX(0) translateY(0) scale(1)}}
+@keyframes buzu-arrival-greeting{0%,64%{opacity:0;transform:translateX(8px)}79%,88%{opacity:1;transform:translateX(0)}100%{opacity:0;transform:translateX(0)}}
+@keyframes buzu-arrival-content{0%,88%{opacity:0}100%{opacity:1}}
+/* A saved floating companion materializes in its own position; its secondary
+   dock shell stays quiet. The same animationend/fallback owns completion. */
+.is-floating.is-arriving{animation-name:buzu-floating-arrival}
+.is-floating.is-arriving .island-character{animation:buzu-floating-character 6.4s cubic-bezier(.22,1,.36,1) both}
+.is-floating .arrival-art{left:48px;top:28px;width:var(--floating-width);height:var(--floating-height)}
+.is-floating .arrival-seed{top:calc(28% - 23px)}.is-floating .arrival-orbit{top:calc(28% - 22px)}.is-floating .arrival-mote{top:28%}.is-floating .arrival-greeting{display:none}
+@keyframes buzu-floating-arrival{0%,100%{opacity:1}}
+@keyframes buzu-floating-character{0%,23%{opacity:0;transform:translateY(8px) scale(.85)}45%{opacity:1;transform:translateY(-2px) scale(1.025)}68%,100%{opacity:1;transform:translateY(0) scale(1)}}
+@media(prefers-reduced-motion:reduce){.island.is-arriving,.is-arriving .island-character,.is-arriving .compact-content{animation:none!important}.arrival-art{display:none}}
+.reduce-motion.is-arriving,.reduce-motion.is-arriving .island-character,.reduce-motion.is-arriving .compact-content{animation:none!important}.reduce-motion .arrival-art{display:none}
+
+.arrival-bloom,.arrival-rim{display:none}
+/* A wide, illuminated welcome banner. Its 420px backing origin stays fixed;
+   only visible geometry shrinks, then the temporary native height is returned. */
+.island.is-cinematic{width:min(420px,100vw);height:min(156px,100vh);border-radius:28px;animation:buzu-cinematic-arrival 6.4s cubic-bezier(.22,1,.36,1) both}
+.is-cinematic .island-character{z-index:4;animation:buzu-cinematic-character 6.4s cubic-bezier(.22,1,.36,1) both!important;transform-origin:50% 60%}
+.is-cinematic .arrival-art{border-radius:inherit}
+.is-cinematic .arrival-bloom{display:block;position:absolute;inset:-35px;background:radial-gradient(ellipse at 24% 52%,#9f50ed66,transparent 43%),radial-gradient(ellipse at 85% 15%,#f5b45526,transparent 47%);animation:buzu-cinematic-bloom 6.4s both}
+.is-cinematic .arrival-rim{display:block;position:absolute;inset:0;width:100%;height:100%;animation:buzu-cinematic-rim 6.4s both}
+.arrival-edge-trail{animation:buzu-edge-trail 6.4s cubic-bezier(.4,0,.2,1) both}
+.is-cinematic .arrival-seed{top:43px;left:65px;width:32px;height:46px;animation-name:buzu-cinematic-seed}
+.is-cinematic .arrival-orbit{top:38px;left:28px;width:110px;height:64px;animation-name:buzu-cinematic-orbit}
+.is-cinematic .arrival-mote{top:74px;left:84px;width:3px;height:3px;box-shadow:0 0 7px 1px #d6afff99;animation-name:buzu-cinematic-mote}
+.is-cinematic .mote-one{--dx:-55px;--dy:-45px}.is-cinematic .mote-two{--dx:275px;--dy:36px}.is-cinematic .mote-three{--dx:120px;--dy:-50px}.is-cinematic .mote-four{--dx:205px;--dy:-43px}
+.is-cinematic .arrival-greeting{left:160px;right:18px;top:55px;align-items:flex-start;text-align:left;gap:9px;animation-name:buzu-cinematic-greeting}
+.is-cinematic .arrival-greeting strong{font-size:23px;line-height:27px;font-weight:550;letter-spacing:-.6px;color:#fff1d7;text-shadow:0 0 22px #d0a7ff55}.is-cinematic .arrival-greeting span{font-size:11px;line-height:17px;color:#bbaaca;white-space:normal;max-width:215px}
+@keyframes buzu-cinematic-arrival{
+  0%{width:min(420px,100vw);height:min(156px,100vh);transform:translateY(-7px) scale(.96);opacity:0;border-color:#b88ce7;box-shadow:inset 0 0 26px #b05cff33}
+  10%{transform:none;opacity:1;border-color:#c49ae8;box-shadow:inset 0 0 30px #af69ed33}
+  22%,80%{width:min(420px,100vw);height:min(156px,100vh);transform:none;opacity:1;border-color:#7a527d;box-shadow:inset 0 0 22px #b26bf21a}
+  97%,100%{width:min(var(--compact-width),100vw);height:min(var(--compact-height),100vh);transform:none;opacity:1;border-color:#29252f;box-shadow:inset 0 0 0 #b26bf200}
+}
+@keyframes buzu-cinematic-character{
+  0%,5%{left:34px;top:12px;width:108px;height:130px;opacity:0;transform:translateX(17px) translateY(15px) scale(.6) rotate(-12deg)}
+  18%{left:34px;top:12px;width:108px;height:130px;opacity:1;transform:translateY(-4px) scale(1.04) rotate(3deg)}
+  30%,43%{left:34px;top:12px;width:108px;height:130px;opacity:1;transform:none}
+  52%{left:34px;top:12px;width:108px;height:130px;opacity:1;transform:translateY(-4px) rotate(-3deg)}
+  63%{left:34px;top:12px;width:108px;height:130px;opacity:1;transform:translateY(1px) rotate(2deg)}
+  80%{left:34px;top:12px;width:108px;height:130px;opacity:1;transform:none}
+  97%,100%{left:8px;top:1px;width:var(--compact-avatar-width);height:calc(var(--compact-height) - 4px);opacity:1;transform:none}
+}
+@keyframes buzu-cinematic-seed{0%{opacity:0;transform:scale(.1) rotate(-90deg)}7%{opacity:1;transform:scale(1) rotate(0)}17%,100%{opacity:0;transform:scale(.1) rotate(170deg)}}
+@keyframes buzu-cinematic-orbit{0%,5%{opacity:0;transform:scale(.2) rotate(-50deg)}12%{opacity:.7}27%{opacity:0;transform:scale(1.55) rotate(100deg)}57%{opacity:0;transform:scale(.7) rotate(120deg)}64%{opacity:.35;transform:scale(1.1) rotate(145deg)}75%,100%{opacity:0;transform:scale(1.5) rotate(190deg)}}
+@keyframes buzu-cinematic-mote{0%,8%{opacity:0;transform:translate(0,0) scale(.1)}17%{opacity:1}43%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.25)}56%{opacity:0;transform:translate(0,0) scale(.1)}63%{opacity:.8}78%,100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.1)}}
+@keyframes buzu-cinematic-greeting{0%,17%{opacity:0;transform:translateX(10px)}29%,67%{opacity:1;transform:translateX(0)}77%,100%{opacity:0;transform:translateX(-6px)}}
+@keyframes buzu-cinematic-bloom{0%{opacity:0;transform:translateX(-20px)}13%{opacity:1;transform:translateX(0)}49%{opacity:.75;transform:translateX(18px)}68%{opacity:1;transform:translateX(5px)}90%,100%{opacity:0;transform:translateX(0)}}
+@keyframes buzu-cinematic-rim{0%{opacity:0}10%,67%{opacity:1}91%,100%{opacity:0}}
+@keyframes buzu-edge-trail{0%{stroke-dashoffset:100;opacity:0}8%{opacity:1}68%{stroke-dashoffset:-1050;opacity:1}86%,100%{stroke-dashoffset:-1350;opacity:0}}
+@media(max-height:125px){.is-cinematic .arrival-greeting{top:27px}.is-cinematic .island-character{animation-name:buzu-arrival-character!important}}

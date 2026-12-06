@@ -1,0 +1,25 @@
+export const dashboardSections=[
+ {id:'overview',title:'Overview',description:'Check Buzu’s status and open your most-used settings.',search:'home show hide peek status'},
+ {id:'chat',title:'Buzu Chat',description:'Open your conversations and choose a model for your next reply.',search:'messages chats history conversation qwen'},
+ {id:'actions',title:'Action Center',description:'Build recipes, approve integration tools and follow each run.',search:'recipe workflows runs activity focus reminders tool mcp approve stop retry'},
+ {id:'computer-tools',title:'Computer Tools',description:'Manage Windows permissions, administrator PowerShell and work sessions.',search:'launch open program desktop apps approved permission session resume project restore admin powershell sudo uac'},
+ {id:'studio',title:'Buzu Studio',description:'Try outfits, colors and expressions in the live preview.',search:'outfit clothes wardrobe colors palette default size head body expressions accessories'},
+ {id:'layout',title:'Island & Layout',description:'Set where Buzu appears and configure his shortcuts.',search:'monitor screen position shape width hover click shortcut keyboard peek edge theme glass appearance'},
+ {id:'taskbar',title:'Taskbar',description:'Set up the Buzu taskbar for your desktop.',search:'dock task bar windows on off screen monitor display position size theme reserve workspace space auto hide genie contextual suggestions playback open apps running modes study gaming'},
+ {id:'activity',title:'Activity',description:'See app usage, focus sessions and suggested taskbar modes.',search:'app usage activity history tracked time timeline focus study idle recording exclusions retention'},
+ {id:'profiles',title:'App Profiles',description:'Save a different size and position for each app.',search:'foreground application per app rule override mode floating smart placement'},
+ {id:'behavior',title:'Behavior',description:'Choose when Buzu starts and how he responds to you.',search:'startup start with windows launch at sign in login personality quiet balanced playful tracking eyes head standing breathing movement'},
+ {id:'models',title:'AI Models',description:'Chat locally, or connect your preferred provider.',search:'ai provider local ollama qwen cloud model api key chat download recommended size library runtime'},
+ {id:'speech-models',title:'Speech Models',description:'Compare languages, accuracy and size for local transcription.',search:'speech transcription models handy downloaded download delete remove activate accuracy speed languages arabic english size disk storage'},
+ {id:'integrations',title:'Integrations',description:'Choose a resource Buzu can check for updates.',search:'nectar mcp context source offline connection stdio'},
+ {id:'voice',title:'Voice & Audio',description:'Adjust Buzu’s sounds, microphone and recording shortcut.',search:'mute volume sound recorded language microphone voice shortcut push to talk hold toggle'},
+ {id:'appearance',title:'Appearance',description:'Choose the look of Settings and Buzu Chat.',search:'dashboard theme glass color style light dark contrast'},
+ {id:'notifications',title:'Notifications',description:'Read updates, set reminders and manage Heartbeat.',search:'inbox mini widget card quiet clock nectar media privacy heartbeat reminder focus snooze'},
+ {id:'performance',title:'Performance',description:'Set the frame rate, Eco Mode and local AI sleep.',search:'fps frame rate eco battery energy cpu gpu resources local ai idle sleep'},
+ {id:'privacy',title:'Privacy & Data',description:'Manage Privacy Shield, memory, chat retention and settings backups.',search:'shield backup restore export import settings json data chat history retention delete days memory note'},
+ {id:'accessibility',title:'Accessibility',description:'Adjust motion and find your keyboard shortcuts.',search:'reduced motion keyboard escape focus shortcuts language english arabic rtl'},
+ {id:'updates',title:'Updates',description:'Check your installed version of Buzu.',search:'version release offline installer updates'},
+ {id:'diagnostics',title:'Diagnostics',description:'Inspect the app and export a local report.',search:'health status report performance native dpi error privacy redacted'},
+] as const;
+export type DashboardSection=typeof dashboardSections[number]['id'];
+export const findSections=(query:string)=>{const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean);return dashboardSections.filter(s=>words.every(word=>`${s.title} ${s.description} ${s.search}`.toLowerCase().includes(word)));};

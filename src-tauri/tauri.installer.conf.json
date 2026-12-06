@@ -1,0 +1,21 @@
+{
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "resources": {
+      "../licenses/": "licenses/",
+      "../.runtime/presentmon/PresentMon.exe": "fps/PresentMon.exe"
+    },
+    "windows": {
+      "bundleVCRuntime": true,
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "./taskbar-installer.nsh",
+        "languages": ["English"],
+        "customLanguageFiles": {
+          "English": "./installer-English.nsh"
+        }
+      }
+    }
+  }
+}

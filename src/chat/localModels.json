@@ -1,0 +1,6 @@
+[
+ {"id":"qwen3.5:0.8b","label":"Qwen3.5 · 0.8B","approximateBytes":1200000000,"recommended":false,"description":"Smallest download. Best for simple, short requests."},
+ {"id":"qwen3.5:2b","label":"Qwen3.5 · 2B","approximateBytes":3100000000,"recommended":false,"description":"A smaller model for everyday questions."},
+ {"id":"qwen3.5:4b","label":"Qwen3.5 · 4B","approximateBytes":4000000000,"recommended":true,"description":"Balanced quality and memory use. Buzu's default choice."},
+ {"id":"qwen3.5:9b","label":"Qwen3.5 · 9B","approximateBytes":7600000000,"recommended":false,"description":"More demanding. Leave extra RAM and GPU memory available."}
+]

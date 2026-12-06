@@ -1,0 +1,16 @@
+{
+ "$schema":"https://schema.tauri.app/config/2",
+ "productName":"Buzu",
+ "version":"0.1.1",
+ "identifier":"app.buzu.companion",
+ "build":{"beforeDevCommand":"npm run dev","devUrl":"http://127.0.0.1:5186","beforeBuildCommand":"npm run build","frontendDist":"../dist"},
+ "app":{
+  "withGlobalTauri":false,
+  "windows":[{"label":"companion","title":"Buzu","url":"desktop.html","width":420,"height":64,"visible":false,"focus":false,"decorations":false,"transparent":true,"shadow":false,"alwaysOnTop":true,"skipTaskbar":true,"resizable":false,"maximizable":false,"minimizable":false,"dragDropEnabled":false,"backgroundColor":"#00000000"},{"label":"island","title":"Buzu Island","url":"desktop.html?island=1","width":420,"height":64,"visible":false,"focus":false,"decorations":false,"transparent":true,"shadow":false,"alwaysOnTop":true,"skipTaskbar":true,"resizable":false,"maximizable":false,"minimizable":false,"dragDropEnabled":false,"backgroundColor":"#00000000"}],
+  "security":{
+   "csp":"default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: blob:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-src 'none'",
+   "devCsp":"default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:5186 ws://127.0.0.1:5186; img-src 'self' data: blob:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-src 'none'"
+  }
+ },
+ "bundle":{"active":false,"icon":["icons/icon.png","icons/icon.ico"]}
+}

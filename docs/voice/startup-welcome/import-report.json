@@ -1,0 +1,24 @@
+{
+  "original": "ElevenLabs_2026-11-14T21_10_13_Buzu_gen_s50_sim75_v4.mp3",
+  "originalSha256": "c35d4f68d60c73d9e6b0c68db32e438e69b3bbec11b39dc2f7521ee98785c981",
+  "originalCopy": "/audio/buzu-language/welcome/originals/buzu_startup_welcome_01.mp3",
+  "format": {
+    "encoding": 1,
+    "channels": 1,
+    "sampleRate": 44100,
+    "bits": 16
+  },
+  "decodedPCMIdentical": true,
+  "cue": {
+    "id": "startup-welcome-01",
+    "name": "startup_welcome",
+    "file": "/audio/buzu-language/welcome/buzu_startup_welcome_01.wav",
+    "duration": 4.284082,
+    "onset": 0,
+    "timing": null,
+    "step": 0.02,
+    "envelopeFile": "/audio/buzu-language/welcome/buzu_startup_welcome_01.json",
+    "source": "user-welcome",
+    "sha256": "03412b06d4c7698ac4e1cfbc53ec8669fa2a46926758b622732e4635ef01be52"
+  }
+}

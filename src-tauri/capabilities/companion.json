@@ -1,0 +1,7 @@
+{
+ "$schema":"../gen/schemas/desktop-schema.json",
+ "identifier":"companion",
+ "description":"The local companion and dashboard may listen to native state events. Narrow commands validate their calling window; no remote pages have capabilities.",
+ "windows":["companion","island","dashboard","taskbar-dock","taskbar-dock-*"],
+ "permissions":["core:event:allow-listen","core:event:allow-unlisten"]
+}

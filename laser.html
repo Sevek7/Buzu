@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Buzu message</title>
+  </head>
+  <body>
+    <div id="message" class="message" dir="auto" hidden>
+      <div id="dial" class="dial" aria-hidden="true" hidden>
+        <span class="minute-hand"></span>
+        <span class="hour-hand"></span>
+      </div>
+      <div class="message-copy">
+        <small id="eyebrow" class="message-status" hidden></small>
+        <span id="text" class="text"></span>
+        <div id="time" class="clock-time" hidden>
+          <strong id="hour" class="clock-hour"></strong>
+          <small id="period" class="clock-period"></small>
+        </div>
+      </div>
+      <span class="trace" aria-hidden="true"></span>
+    </div>
+    <script type="module" src="/src/desktop/laser.ts"></script>
+  </body>
+</html>

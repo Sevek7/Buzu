@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.local
+test-results/
+src-tauri/target/
+.build/
+.runtime/
+src-tauri/gen/
+docs/flame-character/dev-server*.log
+checkpoints/
+.env
+.env.*
+!.env.example

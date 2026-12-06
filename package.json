@@ -1,0 +1,33 @@
+{
+  "name": "buzu-phase-one",
+  "private": true,
+  "version": "0.1.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vue-tsc --noEmit && vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run --dir src/tests",
+    "preview": "vite preview --host 127.0.0.1",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build --no-bundle",
+    "desktop:check": "cargo check --locked --manifest-path src-tauri/Cargo.toml",
+    "desktop:setup": "node scripts/desktop-env.mjs setup",
+    "desktop:verify": "node scripts/desktop-env.mjs test",
+    "desktop:release": "node scripts/desktop-env.mjs build",
+    "desktop:installer": "node scripts/desktop-env.mjs installer",
+    "desktop:run": "node scripts/desktop-env.mjs run"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.12.4",
+    "vue": "^3.5.22"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.4",
+    "@vitejs/plugin-vue": "^6.0.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.12",
+    "vitest": "^3.2.4",
+    "vue-tsc": "^3.1.1"
+  }
+}

@@ -1,0 +1,58 @@
+.studio-workbench {
+  display: grid;
+  grid-template-columns: minmax(215px, .8fr) minmax(0, 1.35fr);
+  gap: 16px;
+  align-items: start;
+}
+.studio-live-panel {
+  position: sticky;
+  top: 16px;
+  min-width: 0;
+  padding: 15px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.studio-preview-heading { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 0 4px; font-size: 12px; }
+.studio-preview-heading > span { font-size: 11px; color: var(--muted); }
+.studio-preview-views, .studio-preview-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+.studio-preview-views button, .studio-preview-actions button { font-size: 11px; padding: 6px 8px; }
+.studio-preview-views button[aria-pressed=true], .dashboard-expressions button[aria-pressed=true] {
+  background: var(--accent-surface);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+.studio-live-panel > p { font-size: 11px; margin: 10px 4px 0; text-align: center; }
+.studio-controls { min-width: 0; }
+.outfit-gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin: 14px 0 8px; }
+.outfit-gallery button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  gap: 5px;
+  padding: 7px 4px 8px;
+  border-radius: 8px;
+  background: var(--canvas);
+}
+.outfit-gallery img { width: 100%; height: 106px; object-fit: contain; display: block; }
+.outfit-gallery span { font-size: 11px; text-align: center; line-height: 1.4; overflow-wrap: anywhere; }
+.outfit-gallery button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-surface); }
+.studio-controls .preference-row { gap: 12px; flex-wrap: wrap; }
+.studio-controls select { min-width: 110px; max-width: 100%; }
+.studio-private-preview { height: 260px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+.studio-private-preview svg { width: 30px; color: var(--accent); }
+.studio-private-preview p { font-size: 12px; }
+@media (max-width: 880px) {
+  .studio-workbench { grid-template-columns: 1fr; }
+  .studio-live-panel { position: static; display: grid; grid-template-columns: 1fr 1fr; align-items: center; }
+  .studio-preview-heading { grid-column: 1 / -1; }
+  .studio-live-panel :is(.studio-preview-art, .studio-private-preview) { grid-column: 1; grid-row: 2 / 5; }
+  .studio-preview-views, .studio-preview-actions, .studio-live-panel > p { grid-column: 2; }
+  .studio-private-preview { height: 180px; }
+  .outfit-gallery { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 420px) {
+  .outfit-gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .outfit-gallery img { height: 92px; }
+}

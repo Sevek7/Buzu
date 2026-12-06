@@ -1,0 +1,60 @@
+:root.dashboard-surface {
+  font: 14px 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+  color: var(--ink);
+  background: var(--window-background);
+  color-scheme: dark;
+  font-synthesis: none;
+
+  --canvas: color-mix(in srgb, var(--panel) 76%, black);
+  --window-background: var(--canvas);
+  --rail: var(--panel);
+  --surface: color-mix(in srgb, var(--panel) 77%, var(--panel-top));
+  --control: color-mix(in srgb, var(--well) 77%, var(--panel));
+  --control-line: color-mix(in srgb, var(--control) 65%, var(--surface-text));
+  --hover: color-mix(in srgb, var(--control) 88%, var(--surface-text));
+  --ink: var(--surface-text);
+  --accent: var(--gold);
+  --accent-hover: color-mix(in srgb, var(--accent) 84%, var(--ink));
+  --accent-ink: #12171d;
+  --accent-surface: color-mix(in srgb, var(--accent) 13%, var(--panel));
+  --accent-line: color-mix(in srgb, var(--accent) 61%, var(--panel));
+  --scrollbar: color-mix(in srgb, var(--muted) 55%, var(--panel));
+
+  --success: #a8d6b1;
+  --danger: #ffc2ce;
+  --warning: #f3d19e;
+  --success-bg: color-mix(in srgb, var(--success) 10%, var(--panel));
+  --danger-bg: color-mix(in srgb, var(--danger) 11%, var(--panel));
+  --warning-bg: color-mix(in srgb, var(--warning) 10%, var(--panel));
+  --status-edge: color-mix(in srgb, currentColor 50%, transparent);
+
+  /* Shared chat and speech controls use these tokens on both desktop surfaces. */
+  --panel-surface: var(--control);
+  --panel-line: var(--line);
+  --panel-muted: var(--muted);
+  --panel-gold: var(--accent);
+  --panel-link: var(--accent);
+  --panel-ink: var(--accent-ink);
+  --panel-selected: var(--accent-surface);
+}
+
+.dashboard-surface[data-theme="glass"] {
+  --window-background: radial-gradient(ellipse at 68% 0%, var(--panel-top), transparent 65%), var(--canvas);
+  --rail: color-mix(in srgb, var(--panel-top) 63%, var(--canvas) 19%);
+  --surface: color-mix(in srgb, var(--well) 74%, transparent);
+}
+
+:root.dashboard-surface:is([data-theme="frost"], [data-theme="paper"]) {
+  color-scheme: light;
+  --canvas: color-mix(in srgb, var(--panel) 59%, white);
+  --accent-ink: #fff;
+  --success: #285d3b;
+  --danger: #892646;
+  --warning: #79500d;
+}
+
+.dashboard-surface[data-theme="contrast"] {
+  --surface: var(--panel);
+  --control-line: var(--surface-text);
+  --scrollbar: var(--surface-text);
+}

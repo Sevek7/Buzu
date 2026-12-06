@@ -1,0 +1,17 @@
+import {describe,it,expect} from 'vitest';
+import {activateConfig,downloadedQuants,filterModels,languageName,modelBytes,preferredQuant,reference,sortModels,supportedLanguages} from '../speech/modelLibrary';
+import type {SpeechConfig,SpeechModel} from '../speech/speechClient';
+const config:SpeechConfig={model:'small',quant:'Q8_0',language:'ar',device:'saved-mic',shortcut:'Ctrl+Alt+V',shortcutEnabled:true,shortcutMode:'hold'};
+function model(id='small',languages=['en','ar']):SpeechModel{return {id,name:id==='small'?'Whisper Small':id,description:'Speech recognition',family:'whisper',languages,license:'mit',repository:'source/model',curated:true,quant:'Q8_0',files:{Q8_0:{size:100,installed:true},Q4_K_M:{size:50,installed:false}},benchmarks:{quant:'Q8_0',errors:{en:6.51,ar:32.15},cpuSpeed:5.86}};}
+describe('speech model manager',()=>{
+ it('counts every installed variant without counting undownloaded weights',()=>{const m=model();m.files.F16={size:200,installed:true};expect(downloadedQuants(m)).toEqual(['Q8_0','F16']);expect(modelBytes(m)).toBe(300);});
+ it('selects the active downloaded size and chooses a missing size separately',()=>{const m=model();expect(preferredQuant(m,config,true)).toBe('Q8_0');expect(preferredQuant(m,config,false)).toBe('Q4_K_M');m.files.Q8_0!.installed=false;m.files.Q4_K_M!.installed=true;expect(preferredQuant(m,config,true)).toBe('Q4_K_M');});
+ it('activates only downloaded sizes while preserving unrelated settings',()=>{const c=activateConfig(config,model('english',['en']),'Q8_0');expect(c).toEqual({...config,model:'english',language:'auto'});expect(()=>activateConfig(config,model(),'Q4_K_M')).toThrow('Download');});
+ it('keeps a compatible explicit language on model activation',()=>expect(activateConfig(config,model(),'Q8_0').language).toBe('ar'));
+ it('searches readable language names and filters real support',()=>{const list=[model(),model('parakeet',['en'])];expect(filterModels(list,'Arabic','').map(m=>m.id)).toEqual(['small']);expect(filterModels(list,'','ar').map(m=>m.id)).toEqual(['small']);expect(filterModels(list,'parakeet','ar')).toEqual([]);});
+ it('groups language aliases without duplicating choices and names uncommon languages',()=>{const m=model('aliases',['tl','fil','no','nb']);expect(supportedLanguages(m)).toEqual(['fil','nb']);expect(filterModels([m],'Filipino','fil')).toEqual([m]);expect(languageName('bo')).toBe('Tibetan');expect(languageName('ba')).toBe('Bashkir');});
+ it('uses per-language reference errors and only the published CPU speed',()=>{expect(reference(model(),'en')).toMatchObject({accuracy:65,speed:52,error:6.51,cpuSpeed:5.86});expect(reference(model(),'ar').accuracy).toBe(12);expect(reference(model(),'fr').accuracy).toBeUndefined();});
+ it('does not invent scores for unmeasured sizes, languages or CPU data',()=>{const m=model();expect(reference(m,'en','Q4_K_M')).toEqual({});m.benchmarks!.cpuSpeed=null;expect(reference(m,'en').speed).toBeUndefined();m.benchmarks!.errors.en=NaN;expect(reference(m,'en').accuracy).toBeUndefined();m.benchmarks=null;expect(reference(m,'en')).toEqual({});});
+ it('does not turn errors above 100 into a negative accuracy score',()=>{const m=model();m.benchmarks!.errors.ar=140;expect(reference(m,'ar').accuracy).toBe(0);});
+ it('sorts missing scores last without mutating native model state',()=>{const a=model('a'),b=model('b');b.benchmarks!.errors.ar=1;const raw=[a,b];expect(sortModels(raw,'accuracy','ar','').map(m=>m.id)).toEqual(['b','a']);expect(raw).toEqual([a,b]);});
+});

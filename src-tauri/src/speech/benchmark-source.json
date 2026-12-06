@@ -1,0 +1,10 @@
+{
+  "project": "Handy",
+  "revision": "aca8985190c3ad7f361d8a80cb30f179513ed690",
+  "engine": "0.4.0",
+  "dataset": "fleurs",
+  "split": "test",
+  "quant": "Q8_0",
+  "machine": "ryzen-4750u",
+  "backend": "cpu"
+}
