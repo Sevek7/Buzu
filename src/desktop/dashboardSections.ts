@@ -10,7 +10,7 @@ export const dashboardSections=[
  {id:'profiles',title:'App Profiles',description:'Save a different size and position for each app.',search:'foreground application per app rule override mode floating smart placement'},
  {id:'behavior',title:'Behavior',description:'Choose when Buzu starts and how he responds to you.',search:'startup start with windows launch at sign in login personality quiet balanced playful tracking eyes head standing breathing movement'},
  {id:'models',title:'AI Models',description:'Chat locally, or connect your preferred provider.',search:'ai provider local ollama qwen cloud model api key chat download recommended size library runtime'},
- {id:'speech-models',title:'Speech Models',description:'Compare languages, accuracy and size for local transcription.',search:'speech transcription models handy downloaded download delete remove activate accuracy speed languages arabic english size disk storage'},
+ {id:'speech-models',title:'Speech Models',description:'Compare languages, accuracy and size for local transcription.',search:'speech transcription models downloaded download delete remove activate accuracy speed languages arabic english size disk storage'},
  {id:'integrations',title:'Integrations',description:'Choose a resource Buzu can check for updates.',search:'nectar mcp context source offline connection stdio'},
  {id:'voice',title:'Voice & Audio',description:'Adjust Buzu’s sounds, microphone and recording shortcut.',search:'mute volume sound recorded language microphone voice shortcut push to talk hold toggle'},
  {id:'appearance',title:'Appearance',description:'Choose the look of Settings and Buzu Chat.',search:'dashboard theme glass color style light dark contrast'},

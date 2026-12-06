@@ -37,7 +37,7 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',keydown,true));
    <p v-if="state.config.shortcutEnabled&&!state.shortcutAvailable" class="speech-error">The saved voice shortcut is unavailable. Choose another and save.</p>
    <div class="button-row"><button class="primary" :disabled="working||state.busy||recordKey" @click="save">{{working?'Saving…':'Save voice settings'}}</button><button :disabled="working" @click="dirty=false;load()">Reload saved settings</button></div>
    <p class="speech-detail">The microphone opens only when you start recording. Raw audio is not saved. Sending a transcript uses your selected chat provider.</p>
-   <details class="speech-credits"><summary>Handy &amp; speech engine credits</summary><pre>{{state.attribution}}</pre></details>
+   <details class="speech-credits"><summary>Third-party licenses</summary><pre>{{state.attribution}}</pre></details>
   </template>
   <p v-if="error||state?.error" class="speech-error" role="alert">{{error||state?.error}}</p><p v-if="notice" class="model-notice" role="status">{{notice}}</p>
  </div>

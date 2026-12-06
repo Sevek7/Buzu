@@ -71,7 +71,7 @@ Pick your chat model in **Settings → AI Models** and your voice transcription 
 
 ## Build from source
 
-Use Node.js 22.12+ or 24, Rust with the `x86_64-pc-windows-msvc` target, and Visual Studio C++ Build Tools with the Windows SDK and CMake. Ensure `cmake` is on PATH when using standalone Build Tools. The first build needs internet to fetch dependencies and the pinned PresentMon helper.
+Use Node.js 22.12+ or 24, Rust with the `x86_64-pc-windows-msvc` target, and Visual Studio C++ Build Tools with the Windows SDK and CMake. Ensure `cmake` is on PATH when using standalone Build Tools. The first build needs internet to fetch dependencies and the Windows frame-timing helper.
 
 ```powershell
 npm ci
@@ -79,10 +79,6 @@ npm run desktop:verify
 npm run desktop:installer
 ```
 
-The installer and checksum are written to `src-tauri/target/release/bundle/nsis/`. Use `npm run dev` for the character prototype in a browser.
-
-## Credits
-
-Buzu runs on [Tauri](https://tauri.app/) and Vue, with local speech based on [Handy](https://github.com/cjpais/handy). The dock draws on [Muelle](https://github.com/crafter-station/Muelle), and [PresentMon](https://github.com/GameTechDev/PresentMon) provides game frame timing.
+The installer and checksum are written to the `release/bundle/nsis/` folder under the build target directory. Use `npm run dev` for the character prototype in a browser.
 
 [Release notes](CHANGELOG.md) · [Third-party notices](licenses/)
