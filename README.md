@@ -1,37 +1,64 @@
 # Buzu
 
-![Animated Buzu in his explorer outfit, waving, grinning and sending hearts](docs/media/buzu-hero.gif)
+<p align="center">
+  <img src="docs/media/buzu-hero.gif" alt="Buzu waving, grinning and sending hearts in his explorer outfit" width="1120">
+</p>
+<p align="center">
+  <strong>An animated desktop companion and a smart taskbar for Windows.</strong>
+</p>
+<p align="center">
+  <a href="https://github.com/Sevek7/Buzu/releases"><strong>Releases</strong></a>
+  · <a href="#smart-taskbar">Smart Taskbar</a>
+  · <a href="#meet-buzu">Meet Buzu</a>
+  · <a href="#build-from-source">Build from source</a>
+</p>
 
-Buzu is an animated Windows desktop companion. Keep him in the Dynamic Island or let him roam the desktop. Open the Island to see notifications, control media, or talk to him.
+## Smart Taskbar
 
-## Get Buzu
+![Buzu Taskbar in Smoked Glass and Frosted Light with app icons, running indicators, system controls, and a clock](docs/media/buzu-taskbar.png)
 
-Download **`Buzu_0.1.1_x64-setup.exe`** from the **Releases** tab. This preview supports Windows 10 and 11 on x64. Setup installs for your Windows account and fetches Microsoft Edge WebView2 when needed. On a PC with WebView2 already installed, setup works offline.
+Turn on **Buzu Taskbar** in **Settings → Taskbar** to replace the Windows taskbar and use Buzu’s system controls. Keep your editor and terminal in a working set, then switch to Study when you need your reader and notes. You can leave every open app within reach in both modes.
 
-The installer is about **54 MiB** and is unsigned. The release includes a `.sha256` file you can compare with the output of this command.
+| Feature | What you can do |
+| --- | --- |
+| **Apps and windows** | Reorder pins, group them into folders, and place dividers where you want them. Running apps have an indicator, and the foreground app has its own highlight. Hover over a group of open windows for live previews. |
+| **Motion and themes** | Icons lift and grow under the pointer. With Genie enabled, a single window can fold into its icon when minimized and unfold on restore. Choose from eight themes, including Smoked Glass, Frosted Light, and OLED Black. |
+| **Placement** | Change the dock’s size and put it on the bottom, left, or right. Use one display or all connected displays. Float over apps, reserve workspace, or hide the dock when a window covers it. |
+| **Modes and working sets** | Switch between Everyday, Focus, Study, and Gaming, or save your own set. **Legacy Lane** can import your existing Windows taskbar pins. |
+| **Suggestions and activity** | Get app and website suggestions based on what you’re working in. Enable the local Activity report if you want to see time by app and optional Focus or Study suggestions. |
+| **Sound and system controls** | Switch between headphones and speakers, open the per-app mixer, or scroll over the speaker to change volume. See nearby Wi-Fi networks, open tray app menus, and reach the Windows calendar from the clock. |
+| **Recent files and file drops** | Right-click supported apps for recent files. Drop a document, image, or media file on a compatible app to open it. |
 
-```powershell
-Get-FileHash .\Buzu_0.1.1_x64-setup.exe -Algorithm SHA256
-```
+![The Taskbar modes panel with a custom working set and the Sound panel with three available output devices](docs/media/buzu-taskbar-controls.png)
 
-## On your desktop
+To bring back the Windows taskbar, switch off Buzu Taskbar or press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>F11</kbd>.
 
-![The Buzu Island startup animation followed by the Home and Quick settings panels](docs/media/buzu-island.gif)
+## Meet Buzu
 
-- **Dynamic Island** opens by hover, click, or a shortcut. It surfaces recent notifications, quick controls, and media playback. Buzu can follow the pointer, float independently, or peek from the screen edge.
-- **Smart Taskbar** is optional. Pin apps, switch between open windows, preview groups, and choose a mode for work, study, or gaming. Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>F11</kbd> to restore the Windows taskbar.
-- **Chat and voice** work with downloadable local models or a cloud provider you connect. Use the Island for quick replies or the dashboard for full conversations and history. Voice input has a global shortcut with tap and hold modes.
-- **Windows tools** let Buzu act on requests such as opening installed apps or taking a screenshot. You control access in **Settings → Computer Tools**.
+<p align="center">
+  <img src="docs/media/buzu-island.gif" alt="Buzu’s startup animation and the expanded Dynamic Island with Home and Quick settings" width="680">
+</p>
 
-## Make Buzu yours
+| Feature | What you can do |
+| --- | --- |
+| **Dynamic Island** | Open it by hover, click, or keyboard shortcut. See notifications, control playback, and reach Chat, Voice, and Quick settings. |
+| **Floating companion** | Drag Buzu out of the Island and drop him back to dock. Choose head-only or full body, adjust his size and frame rate, and decide how he follows the pointer. Peek keeps him within reach at the screen edge. |
+| **Local or cloud chat** | Pick a downloadable local model or connect a provider. Start a quick chat in the Island and find past chats in the dashboard. Set how long Buzu keeps chats. |
+| **Voice messages** | Choose a downloadable speech model and assign a global shortcut. Tap once to record and again to send, or hold the shortcut to record and release to send. |
+| **Media reactions** | Follow playback in the Island with track titles, controls, and a spectrum visualizer. Buzu joins in with music or cinema reactions when Windows reports the media type. |
+| **Windows tools and gaming** | Enable tools such as app launching or screenshots in **Computer Tools**. Buzu can get out of the way in fullscreen games and show an optional performance overlay. Available readings depend on the system. |
 
-![Buzu Studio with the live explorer outfit preview and the wardrobe](docs/media/buzu-studio.png)
+<details>
+  <summary><strong>See Buzu Studio</strong></summary>
+  <p>Change outfits and colors while Buzu acts out the expression you pick.</p>
+  <img src="docs/media/buzu-studio.png" alt="Buzu Studio with the live explorer outfit preview and the wardrobe" width="1120">
+</details>
 
-Buzu Studio has a live preview for outfits, colors, and reactions. Change the Island and Taskbar themes, choose a display, and set how Buzu tracks your pointer. Media can trigger a music reaction or a cinema reaction when the source reports video.
+## Windows preview
 
-## Models and privacy
+The [build steps below](#build-from-source) produce a Windows 10 or 11 x64 installer. The packaged **0.1.1 Windows Preview** and its checksum will be available from [GitHub Releases](https://github.com/Sevek7/Buzu/releases) once published. The unsigned installer is about **54 MiB**. Setup runs offline when Microsoft Edge WebView2 is already installed. Otherwise, Setup needs an internet connection to fetch it.
 
-Chat and speech model downloads are managed separately in **Settings → AI Models** and **Speech Models**. The first download needs internet. If you connect a cloud provider, your requests are sent to that provider. Local model files, preferences, and chat history are stored per Windows account. Privacy Shield and chat retention are configurable in Settings.
+Pick your chat model in **Settings → AI Models** and your voice transcription model in **Speech Models**. Buzu keeps local models and settings under your Windows account and sends requests to a cloud provider when you choose one. You can turn on **Privacy Shield** in Settings.
 
 ## Build from source
 
@@ -47,6 +74,6 @@ The installer and checksum are written to `src-tauri/target/release/bundle/nsis/
 
 ## Credits
 
-Buzu uses [Tauri](https://tauri.app/) and Vue. Local speech builds on [Handy](https://github.com/cjpais/handy). [Muelle](https://github.com/crafter-station/Muelle) informed the Taskbar's Windows integration and animation. [PresentMon](https://github.com/GameTechDev/PresentMon) provides game frame timing.
+Buzu runs on [Tauri](https://tauri.app/) and Vue, with local speech based on [Handy](https://github.com/cjpais/handy). The dock draws on [Muelle](https://github.com/crafter-station/Muelle), and [PresentMon](https://github.com/GameTechDev/PresentMon) provides game frame timing.
 
 [Release notes](CHANGELOG.md) · [Third-party notices](licenses/)
