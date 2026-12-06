@@ -1,7 +1,10 @@
 # Buzu
 
 <p align="center">
-  <img src="docs/media/buzu-hero.gif" alt="Buzu waving, grinning and sending hearts in his explorer outfit" width="1120">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/buzu-showcase-still.webp">
+    <img src="docs/media/buzu-showcase.webp" alt="Buzu waves and sends hearts above the Smart Taskbar as app icons lift under the pointer" width="952">
+  </picture>
 </p>
 <p align="center">
   <strong>An animated desktop companion and a smart taskbar for Windows.</strong>
@@ -15,7 +18,10 @@
 
 ## Smart Taskbar
 
-![Buzu Taskbar in Smoked Glass and Frosted Light with app icons, running indicators, system controls, and a clock](docs/media/buzu-taskbar.png)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/buzu-taskbar.png">
+  <img src="docs/media/buzu-taskbar-demo.webp" alt="Taskbar demo with icon magnification, the modes panel, sound output selection, and a switch to the Frosted Light theme" width="952">
+</picture>
 
 Turn on **Buzu Taskbar** in **Settings → Taskbar** to replace the Windows taskbar and use Buzu’s system controls. Keep your editor and terminal in a working set, then switch to Study when you need your reader and notes. You can leave every open app within reach in both modes.
 
@@ -29,7 +35,10 @@ Turn on **Buzu Taskbar** in **Settings → Taskbar** to replace the Windows task
 | **Sound and system controls** | Switch between headphones and speakers, open the per-app mixer, or scroll over the speaker to change volume. See nearby Wi-Fi networks, open tray app menus, and reach the Windows calendar from the clock. |
 | **Recent files and file drops** | Right-click supported apps for recent files. Drop a document, image, or media file on a compatible app to open it. |
 
-![The Taskbar modes panel with a custom working set and the Sound panel with three available output devices](docs/media/buzu-taskbar-controls.png)
+<details>
+  <summary><strong>See modes and audio controls</strong></summary>
+  <img src="docs/media/buzu-taskbar-controls.png" alt="The Taskbar modes panel with a custom working set beside the Sound panel with three playback devices" width="1120">
+</details>
 
 To bring back the Windows taskbar, switch off Buzu Taskbar or press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>F11</kbd>.
 
