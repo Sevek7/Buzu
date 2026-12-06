@@ -57,6 +57,15 @@ To bring back the Windows taskbar, switch off Buzu Taskbar or press <kbd>Ctrl</k
 | **Media reactions** | Follow playback in the Island with track titles, controls, and a spectrum visualizer. Buzu joins in with music or cinema reactions when Windows reports the media type. |
 | **Windows tools and gaming** | Enable tools such as app launching or screenshots in **Computer Tools**. Buzu can get out of the way in fullscreen games and show an optional performance overlay. Available readings depend on the system. |
 
+### Buzu expressions
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/reactions/preview.png">
+  <img src="docs/media/reactions/preview.webp" alt="Buzu’s animated head with a big grin, heart eyes, surprise, a grumpy frown, sleep, and a sneeze" width="690">
+</picture>
+
+[Big Grin](docs/media/reactions/buzu-grin.gif) · [Love](docs/media/reactions/buzu-love.gif) · [Surprised](docs/media/reactions/buzu-surprised.gif) · [Grumpy](docs/media/reactions/buzu-grumpy.gif) · [Sleepy](docs/media/reactions/buzu-sleepy.gif) · [Achoo!](docs/media/reactions/buzu-sneeze.gif)
+
 <details>
   <summary><strong>See Buzu Studio</strong></summary>
   <p>Change outfits and colors while Buzu acts out the expression you pick.</p>
