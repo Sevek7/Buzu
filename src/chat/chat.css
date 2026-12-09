@@ -13,3 +13,4 @@
 .ask-buzu textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ask-buzu-buttons { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
 .chat-workspace .ask-buzu-buttons .chat-primary { background: var(--accent); color: var(--accent-ink); }
+.chat-composer-controls{display:flex;gap:6px;align-items:center}.chat-composer .chat-explain{padding:7px 8px;white-space:nowrap}

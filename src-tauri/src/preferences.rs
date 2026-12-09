@@ -28,12 +28,12 @@ impl Default for TaskbarPreferences {
     fn default() -> Self {
         Self {
             enabled: false,
-            scale: 80,
+            scale: 65,
             display: "follow".into(),
             float_over_windows: false,
             genie_minimize: true,
             edge: TaskbarEdge::default(),
-            smart_hide: false,
+            smart_hide: true,
         }
     }
 }
@@ -63,9 +63,27 @@ pub struct CompanionPreferences {
     pub privacy: bool,
     pub reduced_motion: bool,
     pub interface_sounds: bool,
+    /// Resting mood follows local time and battery state (default on).
+    pub mood: bool,
+    /// Short greeting when Windows signs in/unlocks and on launch (default on).
+    pub greet: bool,
+    /// Island Home widgets: weather needs a city, so it starts off.
+    pub widget_weather: bool,
+    pub widget_system: bool,
+    pub widget_countdown: bool,
+    pub weather_unit: String,
+    /// Opt-in daily update check (manual Check now always works).
+    pub auto_update: bool,
+    /// Last first-run tour version finished or skipped (0 = never seen).
+    pub onboarding_version: u32,
+    /// App version whose "What's new" the user has seen ("" = not yet
+    /// recorded: fresh installs and upgrades from before 0.2.0).
+    pub seen_version: String,
     pub media: crate::media::Preferences,
     pub colors: BTreeMap<String, String>,
 }
+/// Current first-run tour; raise it to show a revised tour once more.
+pub const ONBOARDING_VERSION: u32 = 1;
 impl Default for CompanionPreferences {
     fn default() -> Self {
         Self {
@@ -78,6 +96,15 @@ impl Default for CompanionPreferences {
             privacy: false,
             reduced_motion: false,
             interface_sounds: true,
+            mood: true,
+            greet: true,
+            widget_weather: false,
+            widget_system: true,
+            widget_countdown: true,
+            weather_unit: "c".into(),
+            auto_update: false,
+            onboarding_version: 0,
+            seen_version: String::new(),
             media: Default::default(),
             colors: BTreeMap::new(),
         }
@@ -91,6 +118,13 @@ impl CompanionPreferences {
         if !["quiet", "balanced", "playful"].contains(&self.personality.as_str()) {
             self.personality = "balanced".into();
         }
+        if !["c", "f"].contains(&self.weather_unit.as_str()) {
+            self.weather_unit = "c".into();
+        }
+        self.onboarding_version = self.onboarding_version.min(ONBOARDING_VERSION);
+        if !valid_version(&self.seen_version) {
+            self.seen_version.clear();
+        }
         if !["left", "right"].contains(&self.peek_edge.as_str()) {
             self.peek_edge = "right".into();
         }
@@ -103,6 +137,18 @@ impl CompanionPreferences {
         });
         self
     }
+}
+/// A dotted release version such as 0.2.0 or 1.0.0-beta.1 (at most 32 bytes).
+fn valid_version(text: &str) -> bool {
+    let core = text.split(['-', '+']).next().unwrap_or("");
+    text.len() <= 32
+        && core.split('.').count() == 3
+        && core
+            .split('.')
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
 }
 pub(crate) fn validate_surface_theme(theme: &mut String) {
     if ![
@@ -144,6 +190,15 @@ const COMPANION: &[&str] = &[
     "privacy",
     "reducedMotion",
     "interfaceSounds",
+    "mood",
+    "greet",
+    "widgetWeather",
+    "widgetSystem",
+    "widgetCountdown",
+    "weatherUnit",
+    "autoUpdate",
+    "onboardingVersion",
+    "seenVersion",
     "media",
     "colors",
 ];
@@ -167,8 +222,8 @@ const DESKTOP: &[&str] = &[
 /// Merge only explicitly edited fields. Arrays, nested arbitrary JSON and
 /// unknown paths cannot smuggle new data into the persisted preference file.
 pub fn patch(mut current: Value, updates: Map<String, Value>) -> Result<Value, String> {
-    // A settings backup can restore more than 32 portable preferences at once.
-    if updates.is_empty() || updates.len() > 40 {
+    // A settings backup can restore 40+ portable preferences at once.
+    if updates.is_empty() || updates.len() > 64 {
         return Err("Invalid number of preference edits".into());
     }
     if serde_json::to_vec(&updates)
@@ -234,7 +289,36 @@ mod tests {
         assert_eq!(old.companion.card, "quiet");
         assert!(old.companion.idle_motion);
         assert!(old.companion.interface_sounds);
+        assert!(old.companion.mood);
+        assert!(old.companion.greet);
+        assert!(!old.companion.widget_weather && old.companion.widget_system);
+        assert_eq!(old.companion.weather_unit, "c");
+        assert!(!old.companion.auto_update);
+        // Upgrading users have never seen the tour, so they get it once.
+        assert_eq!(old.companion.onboarding_version, 0);
+        // No recorded version: "What's new" only records, never shows.
+        assert_eq!(old.companion.seen_version, "");
         assert!(!old.taskbar.enabled);
+    }
+    #[test]
+    fn fresh_installs_start_with_the_buzu_taskbar() {
+        let fresh = super::super::Settings::default().taskbar;
+        assert!(fresh.enabled && fresh.smart_hide && !fresh.float_over_windows);
+        assert!(!fresh.genie_minimize);
+        let all = super::super::Settings::default();
+        assert_eq!(all.outfit, "explorer");
+        assert!(all.companion.widget_weather && all.companion.auto_update);
+        assert!(all.companion.media.enabled);
+        assert_eq!(all.desktop.placement, "smart");
+        assert!(!all.desktop.profiles_enabled && !all.desktop.reserve_top);
+        // Personal and progress fields stay empty for everyone.
+        assert!(all.monitor.is_none());
+        assert_eq!(all.companion.onboarding_version, 0);
+        assert_eq!((fresh.scale, fresh.display.as_str()), (65, "all"));
+        assert!(fresh.edge == TaskbarEdge::Bottom);
+        let upgraded: super::super::Settings =
+            serde_json::from_value(json!({"outfit":"winter"})).unwrap();
+        assert!(!upgraded.taskbar.enabled);
     }
     #[test]
     fn field_edits_preserve_other_window_changes_and_reject_unknown_paths() {
@@ -289,5 +373,16 @@ mod tests {
         assert_eq!(p.card, "quiet");
         assert_eq!(p.personality, "balanced");
         assert_eq!(p.colors.len(), 1);
+    }
+    #[test]
+    fn seen_version_keeps_only_release_versions() {
+        let ok: CompanionPreferences =
+            serde_json::from_value(json!({"seenVersion":"0.2.0"})).unwrap();
+        assert_eq!(ok.validated().seen_version, "0.2.0");
+        for bad in ["0.2", "<script>", "1.2.3.4", &"9".repeat(40)] {
+            let p: CompanionPreferences =
+                serde_json::from_value(json!({ "seenVersion": bad })).unwrap();
+            assert_eq!(p.validated().seen_version, "", "{bad}");
+        }
     }
 }

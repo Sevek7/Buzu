@@ -211,6 +211,15 @@ pub fn notch_region(window: &WebviewWindow, edge: &str) -> Result<(), String> {
     }
     Ok(())
 }
+/// A bare key (no modifiers) held only for a moment, such as Esc while Buzu
+/// speaks. Returns false when another app already owns it.
+pub fn register_bare_key(window: &WebviewWindow, id: u32, key: u32) -> bool {
+    const MOD_NOREPEAT: u32 = 0x4000;
+    window.hwnd().is_ok_and(|hwnd| unsafe {
+        RegisterHotKey(hwnd.0 as HWND, id as i32, MOD_NOREPEAT, key) != 0
+    })
+}
+
 pub fn unregister_shortcut(window: &WebviewWindow, id: u32) {
     if let Ok(hwnd) = window.hwnd() {
         unsafe {
@@ -409,8 +418,18 @@ unsafe extern "system" fn procedure(
             super::context::wake_clock(app);
         }
         WM_WTSSESSION_CHANGE => match wparam {
-            2 | 4 | 6 | 7 => super::activity::lock_changed(app, true),
-            1 | 3 | 5 | 8 => super::activity::lock_changed(app, false),
+            2 | 4 | 6 | 7 => {
+                super::activity::lock_changed(app, true);
+                super::wake::lock_changed(app, true);
+            }
+            1 | 3 | 5 | 8 => {
+                super::activity::lock_changed(app, false);
+                super::wake::lock_changed(app, false);
+                // WTS_SESSION_LOGON / WTS_SESSION_UNLOCK: offer a greeting.
+                if matches!(wparam, 5 | 8) {
+                    super::profile::session_started(app);
+                }
+            }
             _ => {}
         },
         WM_POWERBROADCAST => {

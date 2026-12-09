@@ -4,7 +4,9 @@
     "targets": ["nsis"],
     "resources": {
       "../licenses/": "licenses/",
-      "../.runtime/presentmon/PresentMon.exe": "fps/PresentMon.exe"
+      "../.runtime/presentmon/PresentMon.exe": "fps/PresentMon.exe",
+      "../.runtime/sherpa/sherpa-onnx-v2.0.3-win-x64-shared-MT-Release-lib/lib/sherpa-onnx-c-api.dll": "sherpa-onnx-c-api.dll",
+      "../.runtime/sherpa/sherpa-onnx-v2.0.3-win-x64-shared-MT-Release-lib/lib/onnxruntime.dll": "onnxruntime.dll"
     },
     "windows": {
       "bundleVCRuntime": true,

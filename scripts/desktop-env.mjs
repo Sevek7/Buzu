@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {mkdirSync,writeFileSync,existsSync,readFileSync,readdirSync} from 'node:fs';
 import {resolve,dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {setupSherpa} from './setup-sherpa.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const work=join(root,'.build'),target=join(root,'src-tauri','target');
 const action=process.argv[2]??'setup';
@@ -19,7 +20,13 @@ if(process.platform==='win32'){
  if(existsSync(join(cmake,'cmake.exe')))env[pathKey]=`${cmake};${env[pathKey]??''}`;
 }
 env.TRANSCRIBE_CMAKE_ARGS??='-DGGML_NATIVE=OFF';
+// The wake-word engine links against pinned, checksum-verified sherpa-onnx DLLs.
+if(process.platform==='win32'&&action!=='run')env.SHERPA_ONNX_LIB_DIR=await setupSherpa();
 env.CMAKE_BUILD_PARALLEL_LEVEL??='4';
+// transcribe-cpp-sys builds through a short junction under %LOCALAPPDATA%	cs.
+// This Windows build refuses CMake directory creation through junctions there,
+// so builds keep that junction inside the project's ignored .build folder.
+if(process.platform==='win32'&&action!=='run')env.LOCALAPPDATA=work;
 const npmCli=process.env.npm_execpath??join(dirname(process.execPath),'node_modules','npm','bin','npm-cli.js');
 function run(tool,args,{capture=false}={}){
  const result=spawnSync(tool,args,{cwd:root,env,windowsHide:true,encoding:'utf8',stdio:capture?'pipe':'inherit'});
@@ -59,6 +66,7 @@ if(action==='installer'){
   writeFileSync(`${path}.sha256`,`${sha256}  ${name}\n`);
   console.log(`Wrote ${name}.sha256`);
  }
+ console.log(`Upload the setup .exe and its .sha256 to the GitHub release v${version}; Buzu verifies the download against it.`);
 }
 if(action==='run'){
  const executable=join(target,'release','buzu-desktop.exe');

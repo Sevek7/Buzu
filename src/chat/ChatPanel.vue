@@ -5,7 +5,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import DashboardIcon from '../desktop/DashboardIcon.vue';
 import AskBuzu from './AskBuzu.vue';
 import ConversationRail from './ConversationRail.vue';
-import { ChatRequest, nativeChat, providerNames, type Conversation, type ModelChoice, type Models, type Summary } from './chatClient';
+import { ChatRequest, EXPLAIN_TEXT, explainCancelled, nativeChat, providerNames, type Conversation, type ModelChoice, type Models, type Summary } from './chatClient';
 import ModelSettings from './ModelSettings.vue';
 import localModels from './localModels.json';
 import './chat.css';
@@ -185,8 +185,11 @@ function useExcerpt(text: string) {
   draft.value=text;
   void nextTick(()=>textInput.value?.focus({preventScroll:true}));
 }
-async function send() {
-  const text = draft.value.trim();
+const explaining = ref(false);
+/** Explain this…: draw an area, then the typed question (or “Explain this”) goes with its picture. */
+async function send(explain = false) {
+  const typed = draft.value.trim();
+  const text = explain ? typed || EXPLAIN_TEXT : typed;
   if (!text || busy.value || opening.value || editing.value || props.blockedReason) return;
   if (new TextEncoder().encode(text).length > 8000) {
     error.value = 'This message is too long. Shorten it before sending.';
@@ -194,6 +197,7 @@ async function send() {
   }
   if (!modelAvailable.value) return;
   busy.value = true;
+  explaining.value = explain;
   resetActions();
   stopping.value = false;
   follow = true;
@@ -212,10 +216,10 @@ async function send() {
   draft.value = '';
   scroll();
   try {
-    const saved = await request.start(id, text, choice);
+    const saved = await request.start(id, text, choice, explain);
     if (!disposed) conversation.value = saved;
   } catch (cause) {
-    setError(cause);
+    if (!(explain && explainCancelled(cause))) setError(cause);
     if (!disposed) {
       const saved = await nativeChat.call<Conversation>('chat_read', { id }).catch(() => undefined);
       if (!disposed) {
@@ -223,7 +227,7 @@ async function send() {
         else {
           original?.messages.splice(previousLength);
           conversation.value = original;
-          draft.value = text;
+          draft.value = typed;
         }
       }
     }
@@ -232,6 +236,7 @@ async function send() {
       await refreshHistory().catch(setError);
       if (!disposed) {
         busy.value = false;
+        explaining.value = false;
         stopping.value = false;
         scroll();
       }
@@ -416,13 +421,16 @@ onBeforeUnmount(() => {
                   </optgroup>
                 </select>
               </label>
+              <button v-if="!busy" class="chat-explain" type="button" :disabled="opening||editing||!!blockedReason||!modelAvailable"
+                title="Explain this… Draw over any part of the screen and Buzu explains it. Your message, if any, is the question."
+                aria-label="Explain this: draw an area on screen" @click="send(true)">Explain…</button>
               <button v-if="busy" type="button" :disabled="stopping" @click="stop">{{stopping?'Stopping…':'Stop'}}</button>
               <button v-else class="chat-primary" type="submit" :disabled="!draft.trim()||opening||editing||!!blockedReason||!modelAvailable" aria-label="Send message" title="Send message">
                 <DashboardIcon v-if="workspace" name="send"/><span v-else>Send</span>
               </button>
             </div>
           </form>
-          <span class="chat-status" role="status" dir="auto">{{busy?'Buzu is replying…':nextProvider==='local'?'Local reply on this device':nextProvider?`Cloud reply via ${providerNames[nextProvider]}`:'Choose a model in AI Models'}}</span>
+          <span class="chat-status" role="status" dir="auto">{{explaining&&busy?'Draw over the part to explain · Esc cancels · the picture is never saved':busy?'Buzu is replying…':nextProvider==='local'?'Local reply on this device':nextProvider?`Cloud reply via ${providerNames[nextProvider]}`:'Choose a model in AI Models'}}</span>
         </div>
       </template>
     </div>

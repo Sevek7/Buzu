@@ -13,14 +13,18 @@ export const nativeChat:ChatTransport={call:async<T>(name:string,args?:Record<st
 export class ChatRequest {
  id='';busy=false;private disposed=false;private unlisten:UnlistenFn|undefined;
  constructor(private transport:ChatTransport,private delta:(s:string)=>void){}
- async start(conversationId:string,text:string,modelChoice?:ModelChoice):Promise<Conversation>{
+ /** `explain` first lets the user draw an area on screen; the picture goes with this one request only. */
+ async start(conversationId:string,text:string,modelChoice?:ModelChoice,explain=false):Promise<Conversation>{
   if(this.disposed||this.busy)throw Error('A reply is already running.');this.busy=true;const id=crypto.randomUUID();this.id=id;
   try{this.unlisten=await this.transport.subscribe(e=>{if(!this.disposed&&this.id===e.requestId&&e.conversationId===conversationId)this.delta(e.text)});
    if(this.disposed)throw Error('Chat closed.');
-   return await this.transport.call<Conversation>('chat_send',{requestId:id,conversationId,text,...(modelChoice?{modelChoice}:{})});
+   return await this.transport.call<Conversation>('chat_send',{requestId:id,conversationId,text,...(modelChoice?{modelChoice}:{}),...(explain?{explain:true}:{})});
   }finally{this.unlisten?.();this.unlisten=undefined;this.busy=false;if(this.id===id)this.id='';}
  }
  async cancel(){const id=this.id;if(id)await this.transport.call('chat_cancel',{requestId:id});}
  dispose(){this.disposed=true;void this.cancel().catch(()=>{});this.unlisten?.();this.unlisten=undefined;}
 }
+/** Native answers for an Explain this area that was not drawn: no error to show. */
+export const explainCancelled=(cause:unknown)=>['Cancelled','No area was chosen'].includes(String(cause).replace(/^Error:\s*/,''));
+export const EXPLAIN_TEXT='Explain this';
 export const providerNames:Record<string,string>={local:'Local · Ollama',openai:'OpenAI',deepseek:'DeepSeek',anthropic:'Claude',compatible:'Compatible API'};

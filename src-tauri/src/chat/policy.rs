@@ -12,7 +12,7 @@ impl Default for Policy {
     fn default() -> Self {
         Self {
             retention_days: 30,
-            runtime_idle_seconds: 60,
+            runtime_idle_seconds: 900,
         }
     }
 }
@@ -73,7 +73,7 @@ mod tests {
     fn default_and_boundaries() {
         let p = Policy::default();
         assert_eq!(p.retention_days, 30);
-        assert_eq!(p.runtime_idle_seconds, 60);
+        assert_eq!(p.runtime_idle_seconds, 900);
         assert!(p.validate().is_ok());
         assert!(Policy {
             retention_days: 0,

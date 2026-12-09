@@ -21,16 +21,18 @@ const rates=[15,30,60,90,120,160,'unlimited'] as const;
  </div>
 </template>
 <style scoped>
-.island-quick-settings { display: grid; gap: 7px; font-size: 12px; }
-.quick-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.quick-pair > label, .quick-position { min-width: 0; padding: 6px 9px; border: 1px solid var(--panel-line); border-radius: 10px; background: var(--island-control-surface); }
-.quick-size { display: grid; gap: 2px; min-width: 0; }
-.quick-size > span { display: flex; justify-content: space-between; gap: 6px; font-weight: 600; }
-.quick-size-value { color: var(--panel-muted); font-variant-numeric: tabular-nums; }
-.quick-size input { width: 100%; max-width: none; margin: 0; height: 17px; accent-color: var(--panel-gold); }
-.quick-body { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
-.quick-body small { display: block; margin-top: 3px; font-size: 10px; color: var(--panel-muted); }
-.quick-choice { display: grid; gap: 5px; }
-.quick-choice > span, .quick-body > span { font-weight: 600; }
-.quick-choice select { min-width: 0; max-width: none; width: 100%; padding: 4px 5px; border-radius: 6px; font: inherit; }
+/* Flat rows separated by spacing, no nested boxes: matches the island Home. */
+.island-quick-settings { display: grid; gap: 12px; font-size: 13px; }
+.quick-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.quick-pair > label, .quick-position { min-width: 0; }
+.quick-size { display: grid; gap: 4px; min-width: 0; }
+.quick-size > span { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--panel-muted); }
+.quick-size-value { font-variant-numeric: tabular-nums; }
+.quick-size input { width: 100%; max-width: none; margin: 0; height: 16px; accent-color: var(--panel-gold); }
+.quick-body { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; padding-bottom: 6px; cursor: pointer; }
+.quick-body small { display: block; margin-top: 2px; font-size: 11px; color: var(--panel-muted); font-weight: 400; }
+.quick-choice { display: grid; gap: 4px; }
+.quick-choice > span { font-size: 11px; color: var(--panel-muted); }
+.quick-body > span { font-weight: 400; }
+.quick-choice select { min-width: 0; max-width: none; width: 100%; height: 30px; padding: 0 8px; border-radius: 8px; font: inherit; font-size: 13px; }
 </style>

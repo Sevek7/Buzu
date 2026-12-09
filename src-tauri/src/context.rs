@@ -69,6 +69,8 @@ struct Reminder {
 
 struct Delivery {
     count: usize,
+    /// The newest fresh reminder (not a focus timer), for Buzu's reaction.
+    reaction: Option<String>,
     focus_finished: bool,
     on_screen: Option<Reminder>,
     banner_id: Option<u64>,
@@ -134,8 +136,21 @@ impl Store {
         focus: bool,
         on_screen: bool,
     ) -> Result<u64, String> {
-        let title = clean(title, 100)?;
         if !(1..=10_080).contains(&minutes) {
+            return Err("Choose a time from 1 minute to 7 days".into());
+        }
+        self.schedule_in(title, u64::from(minutes) * MINUTE, focus, on_screen)
+    }
+    /// A reminder `delay` milliseconds from now (at most 7 days).
+    fn schedule_in(
+        &mut self,
+        title: &str,
+        delay: u64,
+        focus: bool,
+        on_screen: bool,
+    ) -> Result<u64, String> {
+        let title = clean(title, 100)?;
+        if !(1_000..=10_080 * MINUTE).contains(&delay) {
             return Err("Choose a time from 1 minute to 7 days".into());
         }
         if self.reminders.len() >= 32 {
@@ -147,7 +162,7 @@ impl Store {
             title,
             focus,
             on_screen,
-            due_at: now() + u64::from(minutes) * MINUTE,
+            due_at: now() + delay,
         });
         Ok(id)
     }
@@ -206,6 +221,12 @@ impl Store {
         };
         Delivery {
             count: due.len(),
+            reaction: due
+                .iter()
+                .filter(fresh)
+                .filter(|reminder| !reminder.focus)
+                .max_by_key(|reminder| reminder.due_at)
+                .map(|reminder| reminder.title.clone()),
             focus_finished: due.iter().filter(fresh).any(|reminder| reminder.focus),
             on_screen,
             banner_id,
@@ -406,14 +427,14 @@ fn check_access(window: &WebviewWindow, settings_only: bool) -> Result<(), Strin
 }
 
 #[cfg(windows)]
-fn windows_allows_attention() -> bool {
+pub(crate) fn windows_allows_attention() -> bool {
     use windows_sys::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_ACCEPTS_NOTIFICATIONS};
     let mut state = QUNS_ACCEPTS_NOTIFICATIONS;
     let result = unsafe { SHQueryUserNotificationState(&mut state) };
     result >= 0 && state == QUNS_ACCEPTS_NOTIFICATIONS
 }
 #[cfg(not(windows))]
-fn windows_allows_attention() -> bool {
+pub(crate) fn windows_allows_attention() -> bool {
     true
 }
 
@@ -475,6 +496,32 @@ fn focus_finished(app: &AppHandle, service: &Service) {
         return;
     }
     let _ = app.emit_to("companion", "buzu-focus-finished", ());
+}
+
+/// Buzu looks up and shows the reminder in a bubble when it is due.
+fn reminder_reaction(app: &AppHandle, service: &Service, title: &str) {
+    let gate = *service.gate.borrow();
+    if !allows_attention(gate, &service.store.lock().unwrap().preferences)
+        || app.state::<crate::speech::Service>().idle().is_err()
+    {
+        return;
+    }
+    let _ = app.emit_to("companion", "buzu-reminder-due", title);
+}
+
+/// A reminder from the voice assistant, shown on screen when it is due.
+pub(crate) fn schedule_voice(app: &AppHandle, title: &str, delay: u64) -> Result<u64, String> {
+    let service = app.state::<Service>();
+    let id = service.modify(|store| {
+        let gate = *service.gate.borrow();
+        if gate.private || gate.suspended {
+            return Err("Context access is paused".into());
+        }
+        store.schedule_in(title, delay, false, true)
+    })?;
+    service.wake.notify_one();
+    changed(app);
+    Ok(id)
 }
 
 async fn show_reminder(app: &AppHandle, reminder: Reminder) {
@@ -579,7 +626,11 @@ pub(crate) enum Change {
 pub(crate) fn context_change(window: WebviewWindow, change: Change) -> Result<(), String> {
     check_access(
         &window,
-        !matches!(change, Change::Read { .. } | Change::ReadAll),
+        // The island may mark read, snooze or finish (dismiss) a reminder.
+        !matches!(
+            change,
+            Change::Read { .. } | Change::ReadAll | Change::Snooze { .. } | Change::Dismiss { .. }
+        ),
     )?;
     let app = window.app_handle();
     let service = window.state::<Service>();
@@ -986,6 +1037,37 @@ async fn check_source(
     result
 }
 
+/// Adds a Buzu-owned notice (for example an available update) to the inbox
+/// and offers it as the compact island banner.
+pub(crate) fn post_notice(
+    app: &AppHandle,
+    title: &str,
+    detail: &str,
+    source: &str,
+) -> Result<(), String> {
+    let Some(service) = app.try_state::<Service>() else {
+        return Ok(());
+    };
+    let at = now();
+    let id = service.modify(|store| {
+        let id = store.allocate();
+        store.push(Notice {
+            id,
+            title: title.into(),
+            detail: detail.into(),
+            source: source.into(),
+            created_at: at,
+            read: false,
+            reminder: false,
+            on_screen: false,
+        });
+        Ok(id)
+    })?;
+    promote_banner(&mut service.banner.lock().unwrap(), id, at);
+    changed(app);
+    Ok(())
+}
+
 pub(crate) fn start(app: AppHandle) {
     clock::start(app.clone());
     tauri::async_runtime::spawn(async move {
@@ -1063,6 +1145,9 @@ pub(crate) fn start(app: AppHandle) {
                         changed(&app);
                         if delivery.focus_finished {
                             focus_finished(&app, &service);
+                        }
+                        if let Some(title) = delivery.reaction.clone() {
+                            reminder_reaction(&app, &service, &title);
                         }
                         if let Some(reminder) = delivery.on_screen {
                             let app = app.clone();

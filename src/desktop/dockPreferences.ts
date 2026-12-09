@@ -30,7 +30,11 @@ export interface DockPreferences {
   magnifyIcons: boolean;
   suggestions: DockSuggestionPreferences;
   modes: DockModePreferences;
+  /** How the taskbar was first set up. Null only for a brand-new taskbar that hasn't asked yet. */
+  setupChoice: DockSetupChoice | null;
 }
+export type DockSetupChoice = 'windows' | 'fresh' | 'existing';
+const setupChoices: readonly DockSetupChoice[] = ['windows', 'fresh', 'existing'];
 export const dockStorageKey = 'buzu.taskbar.v1';
 export const dockFolderNameLimit = 48;
 const validFolderId = /^folder:[a-f0-9-]{36}$/;
@@ -78,6 +82,9 @@ export function parseDockPreferences(value: unknown): DockPreferences {
     keepOpenAppsInModes: stored.keepOpenAppsInModes !== false,
     magnifyIcons: stored.magnifyIcons !== false,
     suggestions: parseDockSuggestionPreferences(stored.suggestions), modes,
+    // Saved taskbars from before this question count as already set up, so nobody is asked twice.
+    setupChoice: setupChoices.find(choice => choice === stored.setupChoice)
+      ?? (value === null || value === undefined || 'setupChoice' in stored ? null : 'existing'),
   };
 }
 
@@ -98,6 +105,27 @@ export function splitWindowsPins(keys: string[], dividerKeys: string[], setId: s
   const last = apps.at(-1);
   if (pending && last) dividers.push({ id: `divider:${pending}`, anchor: last, side: 'after', setId });
   return { apps, dividers };
+}
+
+/**
+ * Everyday shows its pins plus whatever is open. "windows" copies the Windows
+ * taskbar pins, in order and with their separators; "fresh" starts with no pins
+ * so only open apps appear. Working sets, including Legacy Lane, are kept.
+ */
+export function everydaySetup(preferences: DockPreferences, choice: 'windows' | 'fresh',
+  windowsPins: { keys: string[]; dividerKeys: string[] } = { keys: [], dividerKeys: [] }): Partial<DockPreferences> {
+  const split = choice === 'windows' ? splitWindowsPins(windowsPins.keys, windowsPins.dividerKeys, '') : { apps: [], dividers: [] };
+  const dividers: DockDivider[] = [
+    ...preferences.dividers.filter(divider => divider.setId),
+  ];
+  // Legacy Lane may already use the separator's ID, so Everyday's copies get their own.
+  for (const { id, anchor, side } of split.dividers) {
+    dividers.push({ id: dividers.some(divider => divider.id === id) ? `divider:${crypto.randomUUID()}` : id, anchor, side });
+  }
+  return {
+    pins: split.apps, folders: [], dividers, setupChoice: choice,
+    modes: { ...preferences.modes, active: 'everyday', activeSet: null, focusUntil: null },
+  };
 }
 
 export function dividerPosition(keys: string[], divider: Pick<DockDivider, 'anchor' | 'side'>) {
@@ -121,24 +149,56 @@ export interface DockWindow {
   app_key: string;
   registered_key?: string;
   executable_key?: string;
+  process_key?: string;
   title: string;
   app: string;
   active: boolean;
 }
-export interface DockApp { id: number; name: string; key: string; registered_keys?: string[] }
+export interface DockApp {
+  id: number;
+  name: string;
+  key: string;
+  registered_keys?: string[];
+  shell_executable_key?: string;
+}
 
-export function matchDockWindows(windows: DockWindow[], apps: DockApp[]): DockWindow[] {
+export function matchDockWindows(windows: DockWindow[], apps: DockApp[], preferredPins: readonly string[] = []): DockWindow[] {
   const installed = new Set(apps.map(app => app.key));
   const registrations = new Map<string, string | null>();
+  const pinned = new Set(preferredPins);
+  const shellPins = new Map<string, string | null>();
   for (const app of apps) {
     for (const id of app.registered_keys ?? []) {
       if (!registrations.has(id)) registrations.set(id, app.key);
       else if (registrations.get(id) !== app.key) registrations.set(id, null);
     }
+    const executable = app.shell_executable_key;
+    if (executable && pinned.has(app.key)) {
+      if (!shellPins.has(executable)) shellPins.set(executable, app.key);
+      else if (shellPins.get(executable) !== app.key) shellPins.set(executable, null);
+    }
   }
   return windows.map(window => {
     const declared = window.registered_key && registrations.get(window.registered_key);
     if (declared) return { ...window, app_key: declared };
+    // A pinned shortcut can declare a packaged ID that no installed app lists,
+    // such as Teams' work account. Its windows belong on that pin.
+    if (window.app_key.startsWith('app:') && !pinned.has(window.app_key)) {
+      const owner = registrations.get(window.app_key);
+      if (owner) return { ...window, app_key: owner };
+    }
+    // Otherwise fall back to the ID of the process that owns the window.
+    if (window.process_key && !installed.has(window.app_key)) {
+      const owner = installed.has(window.process_key) ? window.process_key : registrations.get(window.process_key);
+      if (owner) return { ...window, app_key: owner };
+    }
+    if (!window.registered_key && window.app_key.startsWith('exe:')) {
+      const executable = window.executable_key ?? window.app_key;
+      const shellPin = shellPins.get(executable);
+      if (shellPin && !pinned.has(window.app_key) && !pinned.has(executable)) {
+        return { ...window, app_key: shellPin };
+      }
+    }
     if (installed.has(window.app_key) || !window.executable_key) return window;
     if (!window.app_key.startsWith('exe:') && !installed.has(window.executable_key)) return window;
     return { ...window, app_key: window.executable_key };

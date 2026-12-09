@@ -44,6 +44,45 @@ pub(crate) enum Step {
         binding: mcp::ToolBinding,
         arguments: Value,
     },
+    /// Switch the Buzu taskbar mode (everyday, focus, study or gaming).
+    TaskbarMode {
+        mode: String,
+    },
+    /// Control the Pomodoro focus timer: start, pause, resume, skip or stop.
+    Pomodoro {
+        action: String,
+    },
+    OpenWebsite {
+        url: String,
+    },
+    MinimizeApps {
+        apps: Vec<String>,
+    },
+    /// Closes the apps' windows politely; always asks first.
+    CloseApps {
+        apps: Vec<String>,
+    },
+    NotificationReactions {
+        on: bool,
+    },
+}
+const POMODORO_ACTIONS: [&str; 5] = ["start", "pause", "resume", "skip", "stop"];
+fn app_names(apps: &mut Vec<String>) -> Result<(), String> {
+    let mut clean = vec![];
+    for app in apps.iter() {
+        let name = context::clean(app, 60)?;
+        if name.is_empty() || name.contains(['\\', '/', ':']) {
+            return Err("Enter app names like Teams or discord.exe".into());
+        }
+        if !clean.iter().any(|c: &String| c.eq_ignore_ascii_case(&name)) {
+            clean.push(name);
+        }
+    }
+    if clean.is_empty() || clean.len() > 8 {
+        return Err("List between one and eight apps".into());
+    }
+    *apps = clean;
+    Ok(())
 }
 impl Step {
     fn validate(&mut self) -> Result<(), String> {
@@ -56,6 +95,24 @@ impl Step {
                     return Err("Choose a timer from 1 minute to 7 days".into());
                 }
             }
+            Self::TaskbarMode { mode } => {
+                *mode = mode.trim().to_lowercase();
+                if !crate::assistant::TASKBAR_MODES.contains(&mode.as_str()) {
+                    return Err("Choose Everyday, Focus, Study or Gaming".into());
+                }
+            }
+            Self::Pomodoro { action } => {
+                *action = action.trim().to_lowercase();
+                if !POMODORO_ACTIONS.contains(&action.as_str()) {
+                    return Err("Choose start, pause, resume, skip or stop".into());
+                }
+            }
+            Self::OpenWebsite { url } => {
+                let text = context::clean(url, 300)?;
+                *url = crate::assistant::files::web_target(&text)?;
+            }
+            Self::MinimizeApps { apps } | Self::CloseApps { apps } => app_names(apps)?,
+            Self::NotificationReactions { .. } => {}
             Self::Tool { binding, arguments } => {
                 context::clean(&binding.title, 128)?;
                 context::clean(&binding.source, 60)?;
@@ -79,6 +136,35 @@ impl Step {
     }
     fn is_admin(&self) -> bool {
         matches!(self, Self::AdministratorPowerShell { .. })
+    }
+    /// Steps that wait for the user's approval before running.
+    fn needs_approval(&self) -> bool {
+        matches!(
+            self,
+            Self::Tool { .. }
+                | Self::OpenApp { .. }
+                | Self::AdministratorPowerShell { .. }
+                | Self::CloseApps { .. }
+        )
+    }
+    /// One plain line for confirmation cards and the island.
+    pub(crate) fn describe(&self) -> String {
+        match self {
+            Self::CheckResource => "Check the connected resource".into(),
+            Self::AdministratorPowerShell { .. } => "Administrator PowerShell".into(),
+            Self::OpenApp { app } => format!("Open {}", app.name),
+            Self::Reminder { title, minutes } => format!("Reminder in {minutes} min: {title}"),
+            Self::Focus { title, minutes } => format!("Focus timer {minutes} min: {title}"),
+            Self::Tool { binding, .. } => format!("Run {}", binding.title),
+            Self::TaskbarMode { mode } => format!("Taskbar mode: {mode}"),
+            Self::Pomodoro { action } => format!("Pomodoro: {action}"),
+            Self::OpenWebsite { url } => format!("Open {url}"),
+            Self::MinimizeApps { apps } => format!("Minimize {}", apps.join(", ")),
+            Self::CloseApps { apps } => format!("Close {}", apps.join(", ")),
+            Self::NotificationReactions { on } => {
+                format!("Notification reactions {}", if *on { "on" } else { "off" })
+            }
+        }
     }
     fn clear_admin(&mut self) {
         if let Self::AdministratorPowerShell { pending, .. } = self {
@@ -563,7 +649,7 @@ pub(crate) fn actions_control(
     notify(app);
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        execute(handle, id, approved, cancel, None).await;
+        execute(handle, id, approved, cancel, None, None).await;
     });
     Ok(Some(id))
 }
@@ -608,7 +694,7 @@ pub(crate) async fn open_direct(
     notify(app);
     let handle = app.clone();
     let mut worker = tauri::async_runtime::spawn(async move {
-        execute(handle, id, Some(0), cancel, Some(revision)).await;
+        execute(handle, id, Some(0), cancel, Some(revision), None).await;
     });
     let result = tokio::select! {
         biased;
@@ -750,7 +836,13 @@ fn prepare(
     Ok((run.id, approval))
 }
 
-fn begin_step(run: &mut Run, approved: Option<usize>, stopped: bool) -> Option<(usize, Step)> {
+/// `all`: the user already confirmed the whole macro (from the island or by voice).
+fn begin_step(
+    run: &mut Run,
+    approved: Option<usize>,
+    stopped: bool,
+    all: bool,
+) -> Option<(usize, Step)> {
     run.updated_at = time_ms();
     let Some(index) = run.next() else {
         run.status = Status::Complete;
@@ -765,11 +857,7 @@ fn begin_step(run: &mut Run, approved: Option<usize>, stopped: bool) -> Option<(
         return None;
     }
     let entry = &mut run.entries[index];
-    if matches!(
-        entry.step,
-        Step::Tool { .. } | Step::OpenApp { .. } | Step::AdministratorPowerShell { .. }
-    ) && approved != Some(index)
-    {
+    if entry.step.needs_approval() && approved != Some(index) && !(all && !entry.step.is_admin()) {
         entry.status = Status::Approval;
         entry.detail.clear();
         run.status = Status::Approval;
@@ -786,13 +874,19 @@ async fn execute(
     mut approved: Option<usize>,
     cancel: watch::Receiver<bool>,
     direct_revision: Option<u64>,
+    quick: Option<bool>,
 ) {
     let service = app.state::<Service>();
     let outcome = async {
         loop {
             let stopped = *cancel.borrow() || check_work(&app).is_err();
             let step = service.change(&mut service.inner.lock().unwrap(), |store| {
-                Ok(begin_step(store.run_mut(id)?, approved.take(), stopped))
+                Ok(begin_step(
+                    store.run_mut(id)?,
+                    approved.take(),
+                    stopped,
+                    quick.is_some(),
+                ))
             })?;
             notify(&app);
             let Some((index, step)) = step else {
@@ -833,6 +927,21 @@ async fn execute(
                     context::recipe_tool(&app, &binding, &arguments, &dispatched, cancel.clone())
                         .await
                 }
+                Step::TaskbarMode { mode } => crate::assistant::taskbar_mode(&app, &mode)
+                    .map(|mode| format!("The taskbar is in {mode} mode.")),
+                Step::Pomodoro { action } => {
+                    crate::pomodoro::control(&app, &action).map(|_| format!("Pomodoro: {action}."))
+                }
+                Step::OpenWebsite { url } => open_website(&url),
+                Step::MinimizeApps { apps } => app_windows(apps, false).await,
+                Step::CloseApps { apps } => app_windows(apps, true).await,
+                Step::NotificationReactions { on } => crate::notify_watch::set_enabled(&app, on)
+                    .map(|_| {
+                        format!(
+                            "Notification reactions are {}.",
+                            if on { "on" } else { "off" }
+                        )
+                    }),
             };
             let (status, detail) = match result {
                 Ok(detail) => (Status::Complete, detail),
@@ -875,6 +984,212 @@ async fn execute(
         inner.active = None;
     }
     notify(&app);
+    if quick.is_some() {
+        report_quick(&app, id);
+    }
+}
+
+fn open_website(url: &str) -> Result<String, String> {
+    #[cfg(windows)]
+    if !crate::windows_tools::shell_open(std::ffi::OsStr::new(url)) {
+        return Err("Windows couldn't open the browser".into());
+    }
+    Ok(format!("Opened {url}."))
+}
+async fn app_windows(apps: Vec<String>, close: bool) -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        let names = apps.clone();
+        let touched = tauri::async_runtime::spawn_blocking(move || {
+            crate::windows_tools::apps_windows(&names, close)
+        })
+        .await
+        .map_err(|_| "Windows didn't answer".to_string())?;
+        let verb = if close { "Asked to close" } else { "Minimized" };
+        Ok(if touched.is_empty() {
+            format!("{} wasn't open.", apps.join(", "))
+        } else {
+            format!("{verb} {}.", touched.join(", "))
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (apps, close);
+        Err("Windows only".into())
+    }
+}
+
+/// Tells the island how a macro started by voice or from the island ended.
+fn report_quick(app: &AppHandle, id: u64) {
+    let service = app.state::<Service>();
+    let inner = service.inner.lock().unwrap();
+    let Some(run) = inner.store.runs.iter().find(|run| run.id == id) else {
+        return;
+    };
+    let failed = run
+        .entries
+        .iter()
+        .find(|entry| entry.status != Status::Complete);
+    let (message, ok) = match failed {
+        None => (format!("Done: {}.", run.name), true),
+        Some(entry) if entry.status == Status::Approval => (
+            format!(
+                "“{}” is waiting for your approval in Settings → Actions.",
+                run.name
+            ),
+            false,
+        ),
+        Some(entry) => (
+            format!(
+                "“{}” stopped at “{}”: {}",
+                run.name,
+                entry.step.describe(),
+                if entry.detail.is_empty() {
+                    "it didn't finish"
+                } else {
+                    entry.detail.as_str()
+                }
+            ),
+            false,
+        ),
+    };
+    drop(inner);
+    let _ = app.emit(
+        "assistant-result",
+        serde_json::json!({"message":message,"undo":false,"ok":ok}),
+    );
+    let _ = app.emit(
+        "buzu-routine-result",
+        serde_json::json!({"message":message,"ok":ok}),
+    );
+}
+
+// ---------- Voice macros: recipes started by voice or from the island ----------
+
+fn normalize(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect::<String>()
+        .split_whitespace()
+        .filter(|w| !["the", "my", "macro", "routine", "recipe", "run", "start"].contains(w))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+/// The recipe a spoken name means: an exact match, else the only one whose
+/// name contains (or is contained in) what was said.
+pub(crate) fn match_name(names: &[String], spoken: &str) -> Result<usize, String> {
+    let wanted = normalize(spoken);
+    if wanted.is_empty() {
+        return Err("Say which macro to run".into());
+    }
+    let normalized: Vec<String> = names.iter().map(|n| normalize(n)).collect();
+    if let Some(i) = normalized.iter().position(|n| *n == wanted) {
+        return Ok(i);
+    }
+    let close: Vec<usize> = normalized
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| !n.is_empty() && (n.contains(&wanted) || wanted.contains(n.as_str())))
+        .map(|(i, _)| i)
+        .collect();
+    match close.as_slice() {
+        [one] => Ok(*one),
+        [] if names.is_empty() => {
+            Err("You have no macros yet. Make one in Settings → Actions".into())
+        }
+        [] => Err(format!(
+            "I don't know a macro called “{spoken}”. Yours are: {}",
+            names.join(", ")
+        )),
+        many => Err(format!(
+            "Which one: {}?",
+            many.iter()
+                .map(|i| names[*i].as_str())
+                .collect::<Vec<_>>()
+                .join(" or ")
+        )),
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Routine {
+    pub id: u64,
+    pub name: String,
+    pub steps: Vec<String>,
+    /// Closing apps or running a tool asks first.
+    pub confirm: bool,
+}
+fn routine(recipe: &Recipe) -> Routine {
+    Routine {
+        id: recipe.id,
+        name: recipe.name.clone(),
+        steps: recipe.steps.iter().map(Step::describe).collect(),
+        confirm: recipe
+            .steps
+            .iter()
+            .any(|s| matches!(s, Step::CloseApps { .. } | Step::Tool { .. })),
+    }
+}
+pub(crate) fn routines(app: &AppHandle) -> Vec<Routine> {
+    let service = app.state::<Service>();
+    let inner = service.inner.lock().unwrap();
+    inner.store.recipes.iter().map(routine).collect()
+}
+pub(crate) fn find_routine(app: &AppHandle, spoken: &str) -> Result<Routine, String> {
+    let all = routines(app);
+    let names: Vec<String> = all.iter().map(|r| r.name.clone()).collect();
+    let index = match_name(&names, spoken)?;
+    Ok(all[index].clone())
+}
+/// Starts a macro the user asked for by voice or from the island. Every step,
+/// app launches included, counts as approved by that request; macros that
+/// close apps or run tools need `confirmed`.
+pub(crate) fn start_quick(app: &AppHandle, recipe_id: u64, confirmed: bool) -> Result<u64, String> {
+    check_work(app)?;
+    let service = app.state::<Service>();
+    let mut inner = service.inner.lock().unwrap();
+    let recipe = inner
+        .store
+        .recipes
+        .iter()
+        .find(|r| r.id == recipe_id)
+        .map(routine)
+        .ok_or("That macro no longer exists")?;
+    if recipe.confirm && !confirmed {
+        return Err("This macro needs your confirmation".into());
+    }
+    let (id, _, cancel) = reserve_run(&service, &mut inner, Control::Start { recipe_id }, None)?;
+    drop(inner);
+    notify(app);
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        execute(handle, id, None, cancel, None, Some(true)).await;
+    });
+    Ok(id)
+}
+
+#[tauri::command]
+pub(crate) fn actions_routines(window: WebviewWindow) -> Result<Vec<Routine>, String> {
+    crate::settings_window(&window)?;
+    if crate::snapshot(window.app_handle())
+        .settings
+        .companion
+        .privacy
+    {
+        return Ok(vec![]);
+    }
+    Ok(routines(window.app_handle()))
+}
+#[tauri::command]
+pub(crate) fn actions_quick(
+    window: WebviewWindow,
+    id: u64,
+    confirmed: bool,
+) -> Result<u64, String> {
+    crate::settings_window(&window)?;
+    start_quick(window.app_handle(), id, confirmed)
 }
 
 #[cfg(test)]
@@ -902,7 +1217,7 @@ mod tests {
         )
         .unwrap();
         let run = store.run_mut(id).unwrap();
-        assert!(begin_step(run, None, false).is_none());
+        assert!(begin_step(run, None, false, false).is_none());
         assert_eq!(run.status, Status::Approval);
         let bytes = serde_json::to_vec(&store).unwrap();
         assert!(!String::from_utf8_lossy(&bytes).contains(script));
@@ -947,7 +1262,7 @@ mod tests {
     #[test]
     fn approval_is_bound_to_current_run_and_step() {
         let (mut store, id) = with_run(vec![sample_tool(), sample_tool()]);
-        assert!(begin_step(store.run_mut(id).unwrap(), None, false).is_none());
+        assert!(begin_step(store.run_mut(id).unwrap(), None, false, false).is_none());
         assert!(prepare(
             &mut store,
             Control::Approve {
@@ -967,9 +1282,9 @@ mod tests {
         )
         .unwrap();
         let run = store.run_mut(id).unwrap();
-        assert_eq!(begin_step(run, approval, false).unwrap().0, 0);
+        assert_eq!(begin_step(run, approval, false, false).unwrap().0, 0);
         run.entries[0].status = Status::Complete;
-        assert!(begin_step(run, None, false).is_none());
+        assert!(begin_step(run, None, false, false).is_none());
         assert_eq!(run.next(), Some(1));
     }
     #[test]
@@ -995,10 +1310,87 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            begin_step(store.run_mut(id).unwrap(), approval, false)
+            begin_step(store.run_mut(id).unwrap(), approval, false, false)
                 .unwrap()
                 .0,
             2
         );
+    }
+    #[test]
+    fn macro_steps_validate_and_close_apps_waits_for_approval() {
+        let mut bad = Step::TaskbarMode {
+            mode: "party".into(),
+        };
+        assert!(bad.validate().is_err());
+        let mut mode = Step::TaskbarMode {
+            mode: " Focus ".into(),
+        };
+        mode.validate().unwrap();
+        assert!(matches!(&mode, Step::TaskbarMode { mode } if mode == "focus"));
+        assert!(Step::Pomodoro {
+            action: "explode".into()
+        }
+        .validate()
+        .is_err());
+        let mut site = Step::OpenWebsite {
+            url: "example.com".into(),
+        };
+        site.validate().unwrap();
+        assert!(matches!(&site, Step::OpenWebsite { url } if url == "https://example.com/"));
+        assert!(Step::OpenWebsite {
+            url: "javascript:alert(1)".into()
+        }
+        .validate()
+        .is_ok());
+        let mut apps = Step::CloseApps {
+            apps: vec!["Teams".into(), "teams".into(), "discord.exe".into()],
+        };
+        apps.validate().unwrap();
+        assert!(matches!(&apps, Step::CloseApps { apps } if apps.len() == 2));
+        assert!(Step::MinimizeApps { apps: vec![] }.validate().is_err());
+        assert!(Step::MinimizeApps {
+            apps: vec!["C:\\x\\a.exe".into()]
+        }
+        .validate()
+        .is_err());
+        assert_eq!(apps.describe(), "Close Teams, discord.exe");
+
+        let (mut store, id) = with_run(vec![
+            Step::NotificationReactions { on: false },
+            apps.clone(),
+        ]);
+        let run = store.run_mut(id).unwrap();
+        assert_eq!(begin_step(run, None, false, false).unwrap().0, 0);
+        run.entries[0].status = Status::Complete;
+        assert!(begin_step(run, None, false, false).is_none());
+        assert_eq!(run.status, Status::Approval);
+        // A macro the user confirmed from the island runs straight through.
+        let (mut store, id) = with_run(vec![apps]);
+        assert_eq!(
+            begin_step(store.run_mut(id).unwrap(), None, false, true)
+                .unwrap()
+                .0,
+            0
+        );
+    }
+    #[test]
+    fn spoken_macro_names_match_one_recipe() {
+        let names: Vec<String> = ["Work mode", "Gaming night", "Study time", "Work out"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(match_name(&names, "gaming night"), Ok(1));
+        assert_eq!(match_name(&names, "run my Gaming Night macro"), Ok(1));
+        assert_eq!(match_name(&names, "study"), Ok(2));
+        assert_eq!(match_name(&names, "work mode"), Ok(0));
+        assert!(match_name(&names, "work")
+            .unwrap_err()
+            .starts_with("Which one"));
+        assert!(match_name(&names, "cooking")
+            .unwrap_err()
+            .contains("Yours are"));
+        assert!(match_name(&[], "anything")
+            .unwrap_err()
+            .contains("no macros"));
     }
 }

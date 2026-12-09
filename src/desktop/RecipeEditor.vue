@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { discoverTools, type Recipe, type RecipeInput, type RecipeStep as Step, type Tool, type ToolBinding } from './actionClient';
+import { appList, discoverTools, type Recipe, type RecipeInput, type RecipeStep as Step, type Tool, type ToolBinding } from './actionClient';
 import { getComputerState, type AppLink } from './computerClient';
 
 const props = defineProps<{ recipe: Recipe | null; example: boolean; busy: boolean }>();
@@ -13,6 +13,9 @@ interface DraftStep {
   binding: ToolBinding | null;
   app: AppLink | null;
   json: string;
+  /** Taskbar mode, Pomodoro action, website or app list. */
+  text: string;
+  on: boolean;
 }
 let key = 0;
 function draft(step?: Step): DraftStep {
@@ -22,6 +25,9 @@ function draft(step?: Step): DraftStep {
     binding: step?.kind === 'tool' ? step.binding : null,
     app: step?.kind === 'openApp' ? step.app : null,
     json: step?.kind === 'tool' ? JSON.stringify(step.arguments, null, 2) : '{}',
+    text: step?.kind === 'taskbarMode' ? step.mode : step?.kind === 'pomodoro' ? step.action
+      : step?.kind === 'openWebsite' ? step.url : step?.kind === 'minimizeApps' || step?.kind === 'closeApps' ? step.apps.join(', ') : '',
+    on: step?.kind === 'notificationReactions' ? step.on : false,
   };
 }
 const name = ref(props.recipe?.name ?? (props.example ? 'Focus and take a break' : ''));
@@ -69,10 +75,20 @@ function submit() {
         return { kind: 'tool', binding: step.binding, arguments: args as Record<string, unknown> };
       }
       if (step.kind === 'checkResource') return { kind: 'checkResource' };
+      if (step.kind === 'taskbarMode') return { kind: 'taskbarMode', mode: step.text || 'focus' };
+      if (step.kind === 'pomodoro') return { kind: 'pomodoro', action: step.text || 'start' };
+      if (step.kind === 'openWebsite') return { kind: 'openWebsite', url: step.text };
+      if (step.kind === 'minimizeApps' || step.kind === 'closeApps') {
+        const apps = appList(step.text);
+        if (!apps.length) throw Error(`Step ${index + 1} needs at least one app name.`);
+        return { kind: step.kind, apps };
+      }
+      if (step.kind === 'notificationReactions') return { kind: 'notificationReactions', on: step.on };
       if (step.kind === 'openApp') {
         if (!step.app) throw Error(`Step ${index + 1} needs an approved app.`);
         return { kind:'openApp',app:step.app };
       }
+      if (step.kind !== 'focus' && step.kind !== 'reminder') throw Error(`Step ${index + 1} is not supported.`);
       return { kind: step.kind, title: step.title, minutes: step.minutes };
     });
     emit('save', { id: props.recipe?.id ?? null, name: name.value, steps: result });
@@ -93,6 +109,12 @@ function submit() {
             <option value="checkResource">Check connected resource</option>
             <option value="tool">Run integration tool</option>
             <option value="openApp">Open approved app</option>
+            <option value="openWebsite">Open website</option>
+            <option value="taskbarMode">Switch taskbar mode</option>
+            <option value="pomodoro">Control Pomodoro</option>
+            <option value="minimizeApps">Minimize apps</option>
+            <option value="closeApps">Close apps (asks first)</option>
+            <option value="notificationReactions">Notification reactions on/off</option>
           </select>
         </label>
         <div class="recipe-step-controls">
@@ -105,6 +127,22 @@ function submit() {
         <label>Title<input v-model="step.title" dir="auto" required maxlength="100"></label>
         <label>Minutes<input v-model.number="step.minutes" type="number" min="1" max="10080" required></label>
       </div>
+      <label v-else-if="step.kind==='taskbarMode'">Mode<select v-model="step.text">
+        <option value="" disabled>Choose a mode</option>
+        <option value="everyday">Everyday</option><option value="focus">Focus</option>
+        <option value="study">Study</option><option value="gaming">Gaming</option>
+      </select></label>
+      <label v-else-if="step.kind==='pomodoro'">Action<select v-model="step.text">
+        <option value="" disabled>Choose an action</option>
+        <option value="start">Start</option><option value="pause">Pause</option><option value="resume">Resume</option>
+        <option value="skip">Skip to the next part</option><option value="stop">Stop</option>
+      </select></label>
+      <label v-else-if="step.kind==='openWebsite'">Website or search<input v-model="step.text" dir="auto" required maxlength="300" placeholder="e.g. mail.google.com"></label>
+      <template v-else-if="step.kind==='minimizeApps'||step.kind==='closeApps'">
+        <label>Apps<input v-model="step.text" dir="auto" required maxlength="500" placeholder="e.g. Teams, Discord, chrome.exe"></label>
+        <p class="group-intro">{{step.kind==='closeApps'?'Their windows close as if you clicked ×, so apps can still ask to save. Buzu asks you before running a macro that closes apps.':'Every open window of these apps is minimized.'}}</p>
+      </template>
+      <label v-else-if="step.kind==='notificationReactions'" class="recipe-check"><input v-model="step.on" type="checkbox"> Turn notification reactions on (unticked turns them off)</label>
       <p v-else-if="step.kind==='checkResource'" class="group-intro">Check the resource selected in Integrations and keep any update in the inbox.</p>
       <template v-else-if="step.kind==='openApp'">
         <label>Approved app<select :value="step.app?.id??''" required

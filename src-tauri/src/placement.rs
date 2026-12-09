@@ -6,6 +6,8 @@ pub struct Area {
     pub height: u32,
 }
 pub const PANEL_BASE_HEIGHT: f64 = 360.;
+/// Shortest open island: Home fits its content (src/desktop/islandFit.ts).
+pub const PANEL_MIN_HEIGHT: f64 = 150.;
 pub const PANEL_HEIGHT: f64 = 480.;
 pub const ARRIVAL_HEIGHT: f64 = 156.;
 pub const COMPACT_HEIGHT: f64 = 46.;

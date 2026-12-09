@@ -130,8 +130,7 @@ impl Runtime {
             unsafe { windows_sys::Win32::Foundation::CloseHandle(job as _) };
         }
         if let Some(mut child) = self.child.lock().unwrap().take() {
-            let _ = child.kill();
-            let _ = child.wait();
+            crate::speech::process::stop(&mut child, "local-ai");
         }
     }
 }

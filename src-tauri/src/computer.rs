@@ -88,6 +88,13 @@ impl Default for Store {
     }
 }
 impl Store {
+    fn fresh() -> Self {
+        Self {
+            registered_app_launch: true,
+            desktop_actions: true,
+            ..Self::default()
+        }
+    }
     fn id(&mut self) -> u64 {
         let value = self.next_id;
         self.next_id += 1;
@@ -145,7 +152,15 @@ impl Service {
             match fs::metadata(&file) {
                 Ok(meta) if meta.len() <= 512_000 => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    return Ok(Store::default())
+                    // A brand-new install may open installed apps and act on
+                    // files (each risky step still asks); saved at once so it
+                    // isn't mistaken for a missing file later.
+                    if crate::fresh_install() {
+                        let store = Store::fresh();
+                        let _ = write_local(&file, &store);
+                        return Ok(store);
+                    }
+                    return Ok(Store::default());
                 }
                 _ => return Err("Cannot open Computer Tools storage".into()),
             }
@@ -764,7 +779,10 @@ async fn load_catalog(app: &AppHandle, scheduled: bool) -> Result<Arc<Catalog>, 
             &service.file.with_file_name("computer-catalog.json"),
             snapshot.as_ref(),
         ) {
-            eprintln!("Device catalog could not be saved: {error}");
+            crate::problem_report::warn(
+                "computer",
+                format!("Device catalog could not be saved: {error}"),
+            );
         }
         *cache = Some(CachedCatalog {
             scope,

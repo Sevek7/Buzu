@@ -164,9 +164,14 @@ fn set_state(bar: &mut APPBARDATA, state: usize) {
 }
 
 fn journal_path() -> Option<PathBuf> {
+    data_file("taskbar-recovery")
+}
+
+/// Resolves a file in Buzu's per-user local data folder.
+pub(crate) fn data_file(name: &str) -> Option<PathBuf> {
     let path = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
     path.is_absolute()
-        .then(|| path.join("app.buzu.companion").join("taskbar-recovery"))
+        .then(|| path.join("app.buzu.companion").join(name))
 }
 
 fn register_recovery(command: Option<&[u16]>) -> bool {

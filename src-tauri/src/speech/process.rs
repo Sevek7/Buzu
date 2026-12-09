@@ -1,4 +1,67 @@
 use std::process::Child;
+
+/// How long a caller may wait for a stopped worker before moving on. Windows
+/// finishes a terminated process asynchronously: one stuck in an audio, GPU or
+/// file driver call can take seconds to exit. Waiting without a limit on the
+/// main thread froze Buzu ("not responding") on 8 December 2026.
+pub const STOP_WAIT_MS: u32 = 300;
+
+/// Terminates `child` and waits at most [`STOP_WAIT_MS`]. If it has not exited
+/// yet, a background thread notes in the problem log how long it took; the
+/// caller never blocks longer. Returns true when the process had exited.
+pub fn stop(child: &mut Child, area: &'static str) -> bool {
+    let _ = child.kill();
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::{
+            Foundation::{CloseHandle, DuplicateHandle, DUPLICATE_SAME_ACCESS, WAIT_OBJECT_0},
+            System::Threading::{GetCurrentProcess, WaitForSingleObject, INFINITE},
+        };
+        let handle = child.as_raw_handle();
+        if unsafe { WaitForSingleObject(handle as _, STOP_WAIT_MS) } == WAIT_OBJECT_0 {
+            let _ = child.wait();
+            return true;
+        }
+        let mut copy = std::ptr::null_mut();
+        let duplicated = unsafe {
+            DuplicateHandle(
+                GetCurrentProcess(),
+                handle as _,
+                GetCurrentProcess(),
+                &mut copy,
+                0,
+                0,
+                DUPLICATE_SAME_ACCESS,
+            )
+        } != 0;
+        if duplicated {
+            let copy = copy as isize;
+            let started = std::time::Instant::now();
+            let _ = std::thread::Builder::new()
+                .name("buzu-worker-exit".into())
+                .spawn(move || {
+                    unsafe {
+                        WaitForSingleObject(copy as _, INFINITE);
+                        CloseHandle(copy as _);
+                    }
+                    crate::problem_report::warn(
+                        area,
+                        format!(
+                            "A stopped helper process took {} ms to exit",
+                            started.elapsed().as_millis() + STOP_WAIT_MS as u128
+                        ),
+                    );
+                });
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = area;
+        child.wait().is_ok()
+    }
+}
 /// Kill-on-close is also enforced by Windows if Buzu crashes or is terminated.
 pub struct Owned {
     pub child: Child,
@@ -49,8 +112,7 @@ impl Drop for Owned {
         unsafe {
             windows_sys::Win32::Foundation::CloseHandle(self.job as _)
         };
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        stop(&mut self.child, "worker");
     }
 }
 
@@ -84,5 +146,30 @@ mod tests {
         drop(owned);
         assert_eq!(unsafe { WaitForSingleObject(handle, 1000) }, WAIT_OBJECT_0);
         unsafe { CloseHandle(handle) };
+    }
+    #[test]
+    fn stopping_a_worker_never_waits_longer_than_the_limit() {
+        use std::os::windows::process::CommandExt;
+        // An ordinary process exits promptly after the kill: stop reports it.
+        let mut child = std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Start-Sleep -Seconds 30",
+            ])
+            .creation_flags(0x08000000)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let started = std::time::Instant::now();
+        assert!(stop(&mut child, "test"));
+        assert!(started.elapsed() < std::time::Duration::from_millis(STOP_WAIT_MS as u64 + 700));
+        // Stopping an already finished process returns at once.
+        let started = std::time::Instant::now();
+        assert!(stop(&mut child, "test"));
+        assert!(started.elapsed() < std::time::Duration::from_millis(STOP_WAIT_MS as u64));
     }
 }

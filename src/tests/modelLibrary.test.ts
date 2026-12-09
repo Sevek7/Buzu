@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {activateConfig,downloadedQuants,filterModels,languageName,modelBytes,preferredQuant,reference,sortModels,supportedLanguages} from '../speech/modelLibrary';
 import type {SpeechConfig,SpeechModel} from '../speech/speechClient';
-const config:SpeechConfig={model:'small',quant:'Q8_0',language:'ar',device:'saved-mic',shortcut:'Ctrl+Alt+V',shortcutEnabled:true,shortcutMode:'hold'};
+const config:SpeechConfig={model:'small',quant:'Q8_0',language:'ar',device:'saved-mic',shortcut:'Ctrl+Alt+V',shortcutEnabled:true,shortcutMode:'hold',dictationEnabled:false,dictationShortcut:'Ctrl+Alt+D'};
 function model(id='small',languages=['en','ar']):SpeechModel{return {id,name:id==='small'?'Whisper Small':id,description:'Speech recognition',family:'whisper',languages,license:'mit',repository:'source/model',curated:true,quant:'Q8_0',files:{Q8_0:{size:100,installed:true},Q4_K_M:{size:50,installed:false}},benchmarks:{quant:'Q8_0',errors:{en:6.51,ar:32.15},cpuSpeed:5.86}};}
 describe('speech model manager',()=>{
  it('counts every installed variant without counting undownloaded weights',()=>{const m=model();m.files.F16={size:200,installed:true};expect(downloadedQuants(m)).toEqual(['Q8_0','F16']);expect(modelBytes(m)).toBe(300);});

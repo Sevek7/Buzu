@@ -7,22 +7,38 @@ import type {AnimationController,AnimationStatus} from '../animation/AnimationCo
 import type {FlameExpression} from '../flame/flameDesign';
 import {desktopPointerClient,shouldPauseDesktop,desktopFrameRate,ecoActive} from './desktopState';
 import {useDesktopSession} from './settingsSession';
+import {ONBOARDING_VERSION,shouldOfferTour} from './onboarding';
+import {whatsNewDecision} from './whatsNew';
+import {appVersion} from 'virtual:buzu-release-notes';
 import {useTaskbarSwitch} from './useTaskbarSwitch';
 import {IslandInteraction} from './islandInteraction';
+import {fittedHomeHeight} from './islandFit';
 import IslandIcon from './IslandIcon.vue';
 import IslandQuickSettings from './IslandQuickSettings.vue';
 import type {DashboardSection} from './dashboardSections';
 import {interactionRules} from '../interactions/BuzuInteractionEngine';
 import {InterfaceSounds} from './interfaceSounds';
+import {WakeFeedback,levelBar,wakeText,type WakePhase} from './wakeFeedback';
 import type {VoiceStatus} from '../audio/FlameVoicePlayer';
 import {voiceGroup} from '../audio/recordedVoices';
 import {IslandEntrance,type EntrancePhase} from './islandEntrance';
 import IslandArrivalArt from './IslandArrivalArt.vue';
 import ChatPanel from '../chat/ChatPanel.vue';
+import AssistantCard from './AssistantCard.vue';
 import { updateContext, useContext, type Inbox, type NoticeBanner } from './contextClient';
 import SpeechPanel from '../speech/SpeechPanel.vue';
 import {emptySpeech,speechBusy,type SpeechStatus} from '../speech/speechClient';
 import {ConversationActing,type ChatActivity} from '../chat/conversationActing';
+import {SpokenReply,type SpokenEvent} from './spokenReply';
+import {MoodActing,decideMood,nextMoodBoundary} from './mood';
+import {greetingText} from './greeting';
+import IslandWidgets from './IslandWidgets.vue';
+import IslandMacros from './IslandMacros.vue';
+import {homeNow} from './islandHome';
+import {finishDelay,weatherMood,type WidgetState,type WidgetWeather} from './widgets';
+import {idlePomodoro,nudgeText,type PomodoroNudge,type PomodoroView} from './pomodoro';
+import {reactionText,type NotifyReaction} from './notificationReactions';
+import type {Mood} from '../character/characterTypes';
 import {isSystemAudio,listeningAccessory,mediaTransport,playbackScene,setMediaCinema,useMediaState,type MediaAction} from './mediaClient';
 import MediaSpectrum from './MediaSpectrum.vue';
 import IslandMediaTitle from './IslandMediaTitle.vue';
@@ -42,6 +58,42 @@ const speechState=ref(emptySpeech()),voiceDraft=ref<{id:string;text:string;send?
 const speechActive=computed(()=>speechBusy(speechState.value));
 let speechVersion=0;
 let claimingVoice=0;
+// "Hey Buzu": native owns the listener; the island only shows that the
+// microphone is listening and plays the short cue when "Buzu" is heard.
+const wakeListening=ref(false);let voicePlaying=false;
+// Buzu's spoken answer (Kokoro, synthesized natively) plays here with his mouth.
+const spoken=native&&!islandOnly?new SpokenReply():null,speaking=ref(false);
+if(spoken){spoken.onActive=active=>{speaking.value=active;};spoken.onFinished=generation=>{void invoke('tts_finished',{generation}).catch(()=>{});};}
+const spokenLevel=()=>spoken?.level()??null;
+function stopSpeaking(){spoken?.stop();void invoke('tts_stop').catch(()=>{});}
+function reportVoice(playing:boolean){if(!native||islandOnly||playing===voicePlaying)return;voicePlaying=playing;void invoke('wake_voice',{playing}).catch(()=>{});}
+// Hearing "Buzu" answers at once: the ready chime (feedback, so Quiet still
+// plays it; never muted or at zero volume), an attentive face and the
+// Listening pill. Pure timing lives in wakeFeedback.ts; one timer, no polling.
+const wakeFeedback=new WakeFeedback(()=>performance.now()),wakePhase=ref<WakePhase>('idle'),micLevel=ref(0);
+let wakeTimer=0,levelFrame=0,pendingLevel=0;
+const wakeActive=computed(()=>!privacy.value&&wakePhase.value!=='idle');
+function syncWake(){
+ wakePhase.value=wakeFeedback.phase;clearTimeout(wakeTimer);
+ if(wakeFeedback.phase!=='listening'){cancelAnimationFrame(levelFrame);levelFrame=0;micLevel.value=0;}
+ const deadline=wakeFeedback.deadline();
+ if(deadline!==Infinity&&!disposed)wakeTimer=window.setTimeout(()=>{wakeFeedback.expire();syncWake();},Math.max(0,deadline-performance.now()));
+}
+function wakeLevel(rms:number){
+ if(disposed||wakePhase.value!=='listening')return;
+ pendingLevel=levelBar(rms);
+ // Coalesce to at most one paint per animation frame, only while listening.
+ if(!levelFrame)levelFrame=requestAnimationFrame(()=>{levelFrame=0;if(wakePhase.value==='listening')micLevel.value=pendingLevel;});
+}
+function wakeCue(sound:boolean){
+ if(disposed||privacy.value||shouldPauseDesktop(snapshot.value))return;
+ wakeFeedback.detected();syncWake();
+ if(expanded.value)chooseTab('mic');
+ if(islandOnly)return;
+ conversationActing.interrupt();
+ character.value?.moodCue('curious',1,false);
+ if(sound&&!settings.value.muted&&settings.value.island.volume>0)interfaceSounds.play('ready',true,settings.value.island.volume/100);
+}
 let entranceStarted=0,entranceBeat=0,nativeEntrance=false,entranceRelease:Promise<void>|null=null;
 let entranceViewportWidth=0,entranceViewportHeight=0;
 let entranceVoiceBusy=false;
@@ -59,7 +111,7 @@ const entrance=new IslandEntrance(phase=>{
 });
 const character=ref<InstanceType<typeof FlameCharacter>>(),controller=shallowRef<AnimationController>();
 const surface=ref<HTMLElement>(),compactButton=ref<HTMLButtonElement>();
-const expression=ref<FlameExpression>('neutral'),request=ref(0),tab=ref<'home'|'chat'|'mic'|'sound'|'settings'>('home');
+const expression=ref<FlameExpression>('neutral'),request=ref(0),tab=ref<'home'|'chat'|'mic'|'settings'>('home');
 const cleanups:UnlistenFn[]=[];
 const settings=computed(()=>snapshot.value.settings),expanded=computed(()=>snapshot.value.expanded&&!floating.value),privacy=computed(()=>settings.value.companion.privacy);
 const layout=computed(()=>snapshot.value.desktop),floating=computed(()=>!islandOnly&&layout.value.mode==='floating');
@@ -68,14 +120,14 @@ const homeContent=ref<HTMLElement>(),homeHeight=ref<number>();
 watch([expanded,homeContent],([open,content],_,onCleanup)=>{
  if(!open||!content||!surface.value)return;
  const shell=surface.value,body=content.parentElement;
- const header=shell.querySelector('.island-header'),footer=shell.querySelector('.island-footer');
- if(!body||!header||!footer)return;
+ const header=shell.querySelector('.island-header');
+ if(!body||!header)return;
  const fit=()=>{
   const padding=getComputedStyle(body),border=getComputedStyle(shell);
   const chrome=parseFloat(padding.paddingTop)+parseFloat(padding.paddingBottom)
    +parseFloat(border.borderTopWidth)+parseFloat(border.borderBottomWidth)
-   +header.getBoundingClientRect().height+footer.getBoundingClientRect().height;
-  homeHeight.value=Math.ceil(content.getBoundingClientRect().height+chrome);
+   +header.getBoundingClientRect().height+(shell.querySelector('.island-footer')?.getBoundingClientRect().height??0);
+  homeHeight.value=fittedHomeHeight(content.getBoundingClientRect().height,chrome);
  };
  // The inner wrapper has its own natural height even when the body scrolls.
  const observer=new ResizeObserver(fit);
@@ -122,8 +174,139 @@ const panel=new IslandInteraction(value=>{void openPanel(value);},()=>expanded.v
 let lifecyclePaused:boolean|undefined;
 function applyLifecycle(){const c=controller.value,next=shouldPauseDesktop(snapshot.value)||peeked.value;if(c&&next!==lifecyclePaused){lifecyclePaused=next;next?c.pause():c.resume();}}
 function controllerReady(value:AnimationController){controller.value=value;lifecyclePaused=undefined;applyLifecycle();}
-const conversationActing=new ConversationActing({apply:cue=>character.value?.conversationCue(cue)??false,clear:()=>character.value?.clearConversation(),now:()=>performance.now()/1000,canAct:()=>!speechActive.value&&!islandOnly&&entrancePhase.value==='done'&&!shouldPauseDesktop(snapshot.value)&&!peeked.value&&!privacy.value,canSound:()=>!settings.value.muted&&settings.value.island.volume>0,personality:()=>settings.value.companion.personality});
+const conversationActing=new ConversationActing({apply:cue=>character.value?.conversationCue(cue)??false,clear:()=>character.value?.clearConversation(),now:()=>performance.now()/1000,canAct:()=>!speechActive.value&&!islandOnly&&entrancePhase.value==='done'&&!shouldPauseDesktop(snapshot.value)&&!peeked.value&&!privacy.value,canSound:()=>!settings.value.muted&&settings.value.island.volume>0&&!speaking.value,personality:()=>settings.value.companion.personality});
 function conversationInterrupted(name:FlameExpression|null){if(name)conversationActing.interrupt();}
+// Resting mood: local time plus Windows power events already in the snapshot.
+// One one-shot timer waits for the next mood boundary; no polling.
+const moodHour=ref(new Date().getHours()),restingMood=ref<Mood>('neutral');
+let moodTimer:ReturnType<typeof setTimeout>|undefined;
+const moodAllowed=computed(()=>ready.value&&!islandOnly&&entrancePhase.value==='done'&&!speechActive.value&&!chatBusy.value
+ && !shouldPauseDesktop(snapshot.value)&&!peeked.value&&!privacy.value&&settings.value.companion.mood);
+// Widgets: native state (city, countdown), latest weather for the mood hook.
+const widgetState=ref<WidgetState>({location:null,countdown:null}),lastWeather=ref<WidgetWeather|null>(null);
+const moodWeather=computed(()=>settings.value.companion.widgetWeather&&widgetState.value.location?weatherMood(lastWeather.value):null);
+const moodDecision=computed(()=>decideMood({enabled:settings.value.companion.mood,hour:moodHour.value,onBattery:snapshot.value.onBattery,batteryPercent:snapshot.value.batteryPercent??null,weather:moodWeather.value}));
+const moodActing=new MoodActing({setIdle:value=>{restingMood.value=value;},apply:(name,strength,voice)=>character.value?.moodCue(name,strength,voice)??false,
+ now:()=>performance.now()/1000,canAct:()=>moodAllowed.value,canSound:()=>!settings.value.muted&&!privacy.value&&settings.value.island.volume>0,
+ reducedMotion:()=>settings.value.companion.reducedMotion||motionPreference.matches,personality:()=>settings.value.companion.personality});
+function scheduleMoodClock(){
+ clearTimeout(moodTimer);moodTimer=undefined;moodHour.value=new Date().getHours();
+ if(disposed||islandOnly||!settings.value.companion.mood)return;
+ const now=new Date();moodTimer=setTimeout(scheduleMoodClock,Math.max(1000,nextMoodBoundary(now).getTime()-now.getTime()+500));
+}
+watch(moodDecision,value=>moodActing.set(value),{immediate:true});
+watch(()=>[snapshot.value.onBattery,snapshot.value.batteryPercent,settings.value.companion.mood] as const,([onBattery,batteryPercent,enabled])=>moodActing.battery({onBattery,batteryPercent:batteryPercent??null},enabled),{immediate:true});
+watch(()=>settings.value.companion.mood,scheduleMoodClock);
+// Re-read the hour after sleep/hide; a late one-shot timer cannot leave a stale mood.
+watch(moodAllowed,allowed=>{if(allowed)scheduleMoodClock();else moodActing.suspend();});
+// Sign-in greeting: on launch (after the entrance) and on Windows logon/unlock
+// events. Native code owns the 30-minute cooldown and the yearly birthday wish.
+const greeting=ref('');let greetingTimer:ReturnType<typeof setTimeout>|undefined,launchGreeted=false,greetingPending=false;
+const greetAllowed=()=>native&&!disposed&&!islandOnly&&ready.value&&entrancePhase.value==='done'&&settings.value.companion.greet
+ && !privacy.value&&!peeked.value&&snapshot.value.visible&&!shouldPauseDesktop(snapshot.value)&&!speechActive.value;
+function clearGreeting(){clearTimeout(greetingTimer);greetingTimer=undefined;greeting.value='';whatsNewBubble=false;}
+async function greet(){
+ if(greetingPending||!greetAllowed())return;
+ greetingPending=true;const now=new Date();
+ try{
+  const result=await invoke<{name:string;birthday:boolean}|null>('profile_greeting',{year:now.getFullYear(),month:now.getMonth()+1,day:now.getDate()});
+  if(!result||!greetAllowed())return;
+  clearGreeting();greeting.value=greetingText({name:result.name,hour:now.getHours(),birthday:result.birthday});
+  greetingTimer=setTimeout(clearGreeting,6500);
+  // Silent: the launch welcome already speaks, and Quiet stays quiet.
+  character.value?.moodCue(result.birthday?'excited':'happy',1,false);
+ }catch(cause){if(!disposed)error.value=String(cause);}
+ finally{greetingPending=false;}
+}
+// First-run tour: opened once in Settings after the launch entrance; the
+// tour itself always offers Skip and can be reopened from Overview.
+let tourOffered=false;
+async function offerTour(){
+ if(tourOffered||!native||disposed||islandOnly||!ready.value)return;
+ const state=snapshot.value,companion=state.settings.companion;
+ if(!shouldOfferTour({onboardingVersion:companion.onboardingVersion,visible:state.visible,peeked:state.peeked,paused:state.paused,suspended:state.suspended,privacy:companion.privacy}))return;
+ tourOffered=true;
+ try{await invoke('desktop_dashboard',{section:'welcome'});session.edit('companion.onboardingVersion',ONBOARDING_VERSION);}
+ catch(cause){tourOffered=false;if(!disposed)error.value=String(cause);}
+}
+// "What's new" after an update: one bubble after the launch greeting; clicking
+// it opens Settings at the release notes. Fresh installs and first-run tour
+// users only record this version. Unshown (hidden, private…) waits for the next launch.
+let whatsNewBubble=false,whatsNewTimer:ReturnType<typeof setTimeout>|undefined,whatsNewTries=0;
+function offerWhatsNew(){
+ if(!native||disposed||islandOnly||!ready.value)return;
+ const companion=settings.value.companion;
+ const decision=whatsNewDecision({seen:companion.seenVersion,current:appVersion,onboardingVersion:companion.onboardingVersion});
+ if(decision==='record'){session.edit('companion.seenVersion',appVersion);return;}
+ if(decision!=='show'||whatsNewTimer)return;
+ whatsNewTimer=setTimeout(()=>{
+  whatsNewTimer=undefined;
+  if(disposed||privacy.value||peeked.value||!snapshot.value.visible||shouldPauseDesktop(snapshot.value))return;
+  if(whatsNewDecision({seen:settings.value.companion.seenVersion,current:appVersion,onboardingVersion:settings.value.companion.onboardingVersion})!=='show')return;
+  // Wait for a greeting, chat status or voice to finish (a few tries).
+  if(greeting.value||speechActive.value||expanded.value){if(++whatsNewTries<4)offerWhatsNew();return;}
+  showBubble(`✨ Buzu ${appVersion} is here · see what’s new`,12000);whatsNewBubble=true;
+  session.edit('companion.seenVersion',appVersion);
+ },7000);
+}
+watch(entrancePhase,phase=>{if(phase==='done')void offerTour();if(phase==='done')offerWhatsNew();if(phase==='done'&&!launchGreeted){launchGreeted=true;void greet();}if(phase==='done'&&countdownDue)void finishCountdown();});
+let widgetsVersion=0;
+async function loadWidgets(){
+ const version=++widgetsVersion;
+ if(!native||disposed||!ready.value||privacy.value){widgetState.value={location:null,countdown:null};lastWeather.value=null;return;}
+ try{const state=await invoke<WidgetState>('widgets_state');if(version===widgetsVersion&&!disposed)widgetState.value=state;}
+ catch(cause){if(!disposed&&!privacy.value)error.value=String(cause);}
+}
+watch([ready,privacy],()=>{void loadWidgets();});
+const widgetsActive=computed(()=>expanded.value&&tab.value==='home'&&!privacy.value&&documentVisible.value&&!peeked.value&&!shouldPauseDesktop(snapshot.value));
+// The countdown's end: one one-shot timer, even while collapsed (owner window only).
+let countdownTimer:ReturnType<typeof setTimeout>|undefined,countdownDue=false;
+watch(()=>widgetState.value.countdown?.targetMs,target=>{
+ clearTimeout(countdownTimer);countdownTimer=undefined;countdownDue=false;
+ if(!target||islandOnly||!native)return;
+ const arm=()=>{const delay=finishDelay(target,Date.now());countdownTimer=setTimeout(()=>{if(Date.now()+1000<target)arm();else void finishCountdown();},delay);};
+ arm();
+},{immediate:true});
+async function finishCountdown(){
+ const countdown=widgetState.value.countdown;if(!countdown||disposed)return;
+ if(entranceLocked.value){countdownDue=true;return;}
+ countdownDue=false;
+ try{
+  if(!await invoke<boolean>('widgets_finish_countdown',{targetMs:countdown.targetMs}))return;
+  showBubble(privacy.value?'Time’s up!':`${countdown.label} · time’s up!`,8000);
+  if(privacy.value||peeked.value||shouldPauseDesktop(snapshot.value))return;
+  const voice=settings.value.companion.personality!=='quiet'&&!settings.value.muted&&settings.value.island.volume>0;
+  character.value?.moodCue('excited',1,voice);
+ }catch(cause){if(!disposed)error.value=String(cause);}
+}
+// Pomodoro: native owns the clock and decides when a nudge may show.
+const pomodoro=ref<PomodoroView>(idlePomodoro());
+async function loadPomodoro(){if(!native||disposed||!ready.value)return;try{pomodoro.value=await invoke<PomodoroView>('pomodoro_state');}catch{/* shown on the card */}}
+watch(ready,value=>{if(value)void loadPomodoro();});
+const reactionAllowed=()=>!disposed&&!islandOnly&&entrancePhase.value==='done'&&!speechActive.value&&!privacy.value&&!peeked.value&&!shouldPauseDesktop(snapshot.value);
+function pomodoroNudge(nudge:PomodoroNudge){
+ if(!reactionAllowed())return;
+ showBubble(nudgeText(nudge),9000);
+ conversationActing.interrupt();
+ character.value?.moodCue(nudge.kind==='break'?'happy':'curious',1,false);
+ const companion=settings.value.companion;
+ if(companion.personality!=='quiet'&&!settings.value.muted&&settings.value.island.volume>0)interfaceSounds.play('open',true,settings.value.island.volume/100);
+}
+function notificationArrived(reaction:NotifyReaction){
+ if(!reactionAllowed()||chatBusy.value)return;
+ showBubble(reactionText(privacy.value?{...reaction,title:'',body:''}:reaction),7000);
+ conversationActing.interrupt();
+ character.value?.moodCue('curious',1,false);
+}
+function reminderDue(title:string){
+ if(!reactionAllowed())return;
+ showBubble(`⏰ ${title}`,10000);
+ conversationActing.interrupt();
+ const voice=settings.value.companion.personality!=='quiet'&&!settings.value.muted&&settings.value.island.volume>0;
+ character.value?.moodCue('surprised',1,voice);
+}
+function showBubble(text:string,ms:number){clearGreeting();greeting.value=text;greetingTimer=setTimeout(clearGreeting,ms);}
+watch(()=>privacy.value||peeked.value||!snapshot.value.visible||shouldPauseDesktop(snapshot.value),hidden=>{if(hidden)clearGreeting();});
 async function command(name:string,args?:Record<string,unknown>){try{if(native)await invoke(name,args);}catch(cause){if(!disposed)error.value=String(cause);}}
 function releaseEntrance(){
  if(nativeEntrance){nativeEntrance=false;entranceRelease=command('desktop_entrance_done').finally(()=>{entranceRelease=null;});}
@@ -160,12 +343,12 @@ function startArrival(){
  if(entrance.start(allowed)){entranceStarted=performance.now();entranceBeat=0;entranceViewportWidth=innerWidth;entranceViewportHeight=innerHeight;}
  else void releaseEntrance();
 }
-function voiceStatus(value:VoiceStatus){entranceVoiceBusy=!!value.playing||value.loading;if(value.error)error.value=value.error;}
+function voiceStatus(value:VoiceStatus){entranceVoiceBusy=!!value.playing||value.loading;reportVoice(entranceVoiceBusy);if(value.error)error.value=value.error;}
 // The existing 5-Hz status callback supplies a few acting beats. It neither
 // drives drawing nor creates another timer/frame loop or reactive pose stream.
 function arrivalStatus(status:AnimationStatus){
  characterDragging.value=status.dragging;
- conversationActing.update();
+ conversationActing.update();moodActing.update();
  if(entrancePhase.value!=='playing'||!controller.value)return;
  const age=(performance.now()-entranceStarted)/1000;
  const beat=age>=5.8?5:age>=welcomeSmileAt?4:age>=3.3?3:age>=2?2:age>=.65?1:0;
@@ -200,6 +383,16 @@ async function sendSurface(){
  if(surfaceDirty&&!disposed)queueSurface();
 }
 function chooseTab(value:typeof tab.value){if(entranceLocked.value)return;tab.value=value;panel.lock(value!=='home');void character.value?.unlockVoice();}
+watch(chatBusy,busy=>{if(!busy&&wakeFeedback.chat('idle'))syncWake();});
+watch(()=>settings.value.muted||privacy.value?0:settings.value.island.volume/100,value=>{spoken?.setVolume(value);if(value===0&&speaking.value)stopSpeaking();},{immediate:true});
+// Opening Chat or Voice loads the local model ahead of the first message.
+// Native code checks the selected provider, privacy and visibility.
+let lastWarm=-Infinity;
+watch([tab,expanded],([value,open])=>{
+ if(!native||!open||(value!=='chat'&&value!=='mic')||privacy.value||chatBusy.value)return;
+ const now=performance.now();if(now-lastWarm<60_000)return;lastWarm=now;
+ void invoke('chat_prepare_local').catch(()=>{});
+});
 async function voiceToChat(text:string){if(chatBusy.value||privacy.value)return;voiceDraft.value={id:crypto.randomUUID(),text};chooseTab('chat');await nextTick();await command('speech_cancel');}
 async function claimShortcutMessage(state:SpeechStatus){
  if(!native||disposed||privacy.value||state.phase!=='ready'||!state.sendRequested||claimingVoice===state.id)return;
@@ -208,6 +401,7 @@ async function claimShortcutMessage(state:SpeechStatus){
   const text=await invoke<string|null>('speech_take_hotkey',{id:state.id});
   if(!text||disposed||privacy.value||shouldPauseDesktop(snapshot.value))return;
   voiceDraft.value={id:crypto.randomUUID(),text,send:true};
+  if(wakeFeedback.sending())syncWake();
   chooseTab('chat');
   if(!expanded.value)void openPanel(true);
  }catch(cause){if(!disposed)error.value=String(cause);}
@@ -225,13 +419,8 @@ async function expandChat(id?: string) {
  if (native) { await command('desktop_dashboard', { section }); await openPanel(false); }
  else window.open(`/dashboard.html#${section}`, 'buzu-dashboard');
 }
-const markingNotices=ref(false);
-async function markAllNoticesRead(){
- if(markingNotices.value)return;
- markingNotices.value=true;
- try{await updateContext({action:'readAll'});}
- catch(cause){if(!disposed)error.value=String(cause);}
- finally{markingNotices.value=false;}
+async function noticeAction(action:'snooze'|'dismiss'|'read',id:number){
+ try{await updateContext({action,id});}catch(cause){if(!disposed)error.value=String(cause);}
 }
 function peek(){if(native)void command('desktop_peek',{peeked:true});else session.accept({...snapshot.value,peeked:true,expanded:false,panelRevision:snapshot.value.panelRevision+1});}
 function revealPeek(){
@@ -242,6 +431,7 @@ function revealPeek(){
 }
 function keydown(event:KeyboardEvent){
  if(entranceLocked.value){guardOpeningInput(event);return;}
+ if(event.key==='Escape'&&speaking.value){event.preventDefault();stopSpeaking();return;}
  if(event.key==='Escape'&&speechState.value.hotkeyMode&&(speechActive.value||speechState.value.phase==='ready')){
   event.preventDefault();void command('speech_cancel');return;
  }
@@ -275,26 +465,33 @@ watch([()=>incomingNotice.value?.expiresAt,noticeAllowed],([deadline,allowed],_p
  const timer=setTimeout(()=>{compactNotice.value=undefined;},remaining);
  onCleanup(()=>clearTimeout(timer));
 });
+// The one item the Home "Now" line shows; hidden when nothing is unread.
+const now=computed(()=>privacy.value?null:homeNow(inbox.value));
 const unread=computed(()=>!privacy.value&&inbox.value?.attention?inbox.value.unread:0);
 function activateCompact(){
+ if(whatsNewBubble&&greeting.value){clearGreeting();void command('desktop_dashboard',{section:'whats-new'});return;}
  if(compactNotice.value){chooseTab('home');void openPanel(true,true);}
  else panel.click();
 }
 const caption=computed(()=>{
+ if(wakeActive.value)return wakeText[wakePhase.value];
  if(!privacy.value&&speechActive.value)return speechState.value.phase==='recording'?`Listening · ${speechState.value.seconds}s`:speechState.value.phase==='processing'?'Transcribing…':'Preparing voice…';
  if(!privacy.value&&speechState.value.phase==='ready')return 'Voice message ready';
  if(privacy.value)return 'Privacy Shield on';
  if(compactNotice.value)return compactNotice.value.title;
+ if(greeting.value)return greeting.value;
  if(mediaCaption.value)return mediaTitle.value||'Now playing';
  switch(settings.value.companion.card){case 'clock':return clock.value;case 'status':return snapshot.value.paused?'Animation paused':settings.value.muted?'Sound muted':'';default:return '';}
 });
 const mediaCaption=computed(()=>!privacy.value&&!speechActive.value&&speechState.value.phase!=='ready'
- && !compactNotice.value
+ && !compactNotice.value&&!greeting.value
  && (scene.value!=='idle'||settings.value.companion.card==='media'&&media.value?.session===true));
-const compactMode=computed(()=>compactNotice.value?'notice':mediaCaption.value?'media':caption.value?'status':'idle');
+// Greetings and reactions (reminders, notifications, focus nudges) get the full
+// island width and two lines, so the message itself is readable.
+const compactMode=computed(()=>wakeActive.value?'listening':compactNotice.value?'notice':mediaCaption.value?'media':greeting.value&&caption.value===greeting.value?'bubble':caption.value?'status':'idle');
 watch(snapshot,(value,previous)=>{
  if(value.settings.companion.privacy){voiceDraft.value=null;speechState.value=emptySpeech();}
- if(value.settings.companion.privacy||shouldPauseDesktop(value)||value.peeked)conversationActing.reset();
+ if(value.settings.companion.privacy||shouldPauseDesktop(value)||value.peeked){conversationActing.reset();if(wakeFeedback.reset())syncWake();}
  if(entrancePhase.value==='playing'&&(!value.visible||value.suspended||value.paused||value.peeked||value.expanded||value.settings.companion.privacy||value.settings.companion.reducedMotion||value.desktop.mode!==previous.desktop.mode||value.settings.island.width!==previous.settings.island.width))finishArrival();
  if(ready.value&&value.peeked!==previous.peeked&&!value.desktop.autoPeek&&!previous.desktop.autoPeek&&!value.desktop.reason.startsWith('Full-screen')&&!previous.desktop.reason.startsWith('Full-screen'))interfaceSounds.play(value.peeked?'close':'open',value.settings.companion.interfaceSounds&&!value.settings.muted&&!value.settings.companion.privacy&&value.visible&&!value.suspended,value.settings.island.volume/100);
  if(!value.settings.companion.interfaceSounds||value.settings.muted||value.settings.companion.privacy||!value.visible||value.suspended)interfaceSounds.stop();
@@ -314,14 +511,28 @@ onMounted(async()=>{
  if(native){
   const results=await Promise.allSettled([
    listen<'settings'|'mic'>('desktop-tab',e=>{if(!disposed)chooseTab(e.payload);}),
-   listen<SpeechStatus>('speech-state',e=>{if(!disposed){speechVersion++;speechState.value=e.payload;}}),
+   listen<SpeechStatus>('speech-state',e=>{if(!disposed){speechVersion++;speechState.value=e.payload;if(wakeFeedback.speech(e.payload))syncWake();}}),
+   listen<number>('speech-level',e=>{wakeLevel(e.payload);}),
+   listen('speech-silent',()=>{if(!disposed&&!privacy.value&&wakeFeedback.silent())syncWake();}),
+   listen<{listening:boolean}>('wake-state',e=>{if(!disposed){wakeListening.value=e.payload.listening;if(e.payload.listening&&!islandOnly)interfaceSounds.prepareReady();}}),
+   listen<{sound:boolean}>('wake-detected',e=>{if(!disposed)wakeCue(e.payload.sound);}),
+   // A finished assistant action gets a small silent reaction from the companion.
+   listen<{ok:boolean}|null>('assistant-result',e=>{if(!disposed&&!islandOnly&&e.payload&&!privacy.value&&!shouldPauseDesktop(snapshot.value)){conversationActing.interrupt();character.value?.moodCue(e.payload.ok?'happy':'worried',1,false);}}),
    listen<{x:number;y:number;screenX?:number;screenY?:number;sampleTime?:number}>('desktop-pointer',e=>{if(islandOnly||disposed||entrancePhase.value!=='done'||shouldPauseDesktop(snapshot.value)||peeked.value)return;const data=e.payload;if(data.screenX!==undefined&&data.screenY!==undefined&&data.sampleTime!==undefined)character.value?.trackNativePointer(data.screenX,data.screenY,window.devicePixelRatio,data.sampleTime);if(settings.value.island.tracking!=='off'){const p=desktopPointerClient(data,window.devicePixelRatio);if(p)character.value?.trackDesktopPointer(p.x,p.y);}}),
    // The auxiliary shell must not forward the owner's emitted audition back
    // to native code: Tauri's default Any listener also receives targeted events.
    listen<FlameExpression>('desktop-expression',e=>{if(!disposed&&!islandOnly)perform(e.payload);}),
    listen<{cancelled?:boolean}>('desktop-drag-ended',e=>{if(!disposed)character.value?.finishNativeDrag(e.payload?.cancelled===true);}),
    listen<string>('desktop-error',e=>{if(!disposed)error.value=e.payload;}),
-   listen<ChatActivity>('chat-activity',e=>{if(!disposed&&!islandOnly)conversationActing.accept(e.payload);}),
+   listen('buzu-widgets-changed',()=>{if(!disposed)void loadWidgets();}),
+   listen<PomodoroView>('pomodoro-state',e=>{if(!disposed)pomodoro.value=e.payload;}),
+   listen<PomodoroNudge>('pomodoro-nudge',e=>{if(!disposed)pomodoroNudge(e.payload);}),
+   listen<string>('buzu-reminder-due',e=>{if(!disposed)reminderDue(e.payload);}),
+   listen<NotifyReaction>('buzu-notification',e=>{if(!disposed)notificationArrived(e.payload);}),
+   listen('profile-greet',()=>{if(!disposed&&!islandOnly)void greet();}),
+   listen<SpokenEvent>('tts-reply',e=>{if(!disposed)spoken?.accept(e.payload);}),
+   listen('tts-stop',()=>{spoken?.stop();}),
+   listen<ChatActivity>('chat-activity',e=>{if(disposed)return;if(wakeFeedback.chat(e.payload.phase))syncWake();if(!islandOnly)conversationActing.accept(e.payload);}),
    listen('buzu-focus-finished', () => {
     if (disposed || islandOnly || entrancePhase.value!=='done' || speechActive.value || entranceVoiceBusy
       || privacy.value || peeked.value || shouldPauseDesktop(snapshot.value)
@@ -330,10 +541,11 @@ onMounted(async()=>{
    })
   ]);
   for(const result of results)if(result.status==='fulfilled'){if(disposed)result.value();else cleanups.push(result.value);}else error.value=String(result.reason);
+  void invoke<{listening:boolean}>('wake_state').then(state=>{if(!disposed){wakeListening.value=state.listening;if(state.listening&&!islandOnly)interfaceSounds.prepareReady();}}).catch(()=>{});
  }
  if(disposed)return;await session.start();if(disposed)return;if(!ready.value){finishArrival();return;}
  if(native){const version=speechVersion;try{const current=await invoke<SpeechStatus>('speech_state');if(!disposed&&version===speechVersion)speechState.value=current;}catch(cause){if(!disposed)error.value=String(cause);}}
- panel.configure(settings.value.island.activation);applyLifecycle();updateClock();await nextTick();
+ panel.configure(settings.value.island.activation);applyLifecycle();updateClock();scheduleMoodClock();await nextTick();
  if(!disposed&&ready.value){
   const wanted=!islandOnly&&!snapshot.value.paused&&!snapshot.value.suspended&&!privacy.value&&!snapshot.value.peeked&&!snapshot.value.expanded&&!settings.value.companion.reducedMotion&&!motionPreference.matches;
   if(native&&!islandOnly){try{nativeEntrance=await invoke<boolean>('desktop_show',{entrance:wanted});}catch(cause){error.value=String(cause);}}
@@ -348,13 +560,13 @@ function resized(){
  if(entrancePhase.value==='playing'&&(innerWidth!==entranceViewportWidth||innerHeight!==entranceViewportHeight))finishArrival();
  queueSurface(true);
 }
-onBeforeUnmount(()=>{if(native&&!islandOnly)void command('speech_cancel');conversationActing.reset();void releaseEntrance();disposed=true;entrance.destroy();for(const type of ['pointerdown','click','dblclick','contextmenu'])window.removeEventListener(type,guardOpeningInput,true);document.removeEventListener('visibilitychange',arrivalVisibility);motionPreference.removeEventListener('change',arrivalMotion);session.stop();panel.destroy();interfaceSounds.destroy();observer?.disconnect();cancelAnimationFrame(geometryFrame);clearTimeout(settleTimer);clearTimeout(clockTimer);clearTimeout(revealTimer);window.removeEventListener('keydown',keydown);window.removeEventListener('blur',blurred);window.removeEventListener('resize',resized);while(cleanups.length)cleanups.pop()?.();controller.value?.pause();});
+onBeforeUnmount(()=>{if(native&&!islandOnly)void command('speech_cancel');spoken?.destroy();conversationActing.reset();void releaseEntrance();disposed=true;entrance.destroy();for(const type of ['pointerdown','click','dblclick','contextmenu'])window.removeEventListener(type,guardOpeningInput,true);document.removeEventListener('visibilitychange',arrivalVisibility);motionPreference.removeEventListener('change',arrivalMotion);session.stop();panel.destroy();interfaceSounds.destroy();observer?.disconnect();cancelAnimationFrame(geometryFrame);clearTimeout(settleTimer);clearTimeout(clockTimer);clearTimeout(moodTimer);clearTimeout(greetingTimer);clearTimeout(whatsNewTimer);clearTimeout(countdownTimer);clearTimeout(revealTimer);clearTimeout(wakeTimer);cancelAnimationFrame(levelFrame);window.removeEventListener('keydown',keydown);window.removeEventListener('blur',blurred);window.removeEventListener('resize',resized);while(cleanups.length)cleanups.pop()?.();controller.value?.pause();});
 </script>
 <template>
  <main class="island-host" :data-theme="settings.island.theme" :inert="entranceLocked" :style="{'--island-max-width':`${settings.island.width}px`,'--buzu-width':`${layout.width/220*48}px`,'--floating-width':`${layout.width}px`,'--floating-height':`${layout.width*(layout.headOnly?1.27:1.6)}px`}" @contextmenu.prevent="command('desktop_menu')">
-  <section ref="surface" class="island" :data-compact="compactMode" :class="{'is-cinematic':cinematicEntrance&&entrancePhase==='playing','awaiting-arrival':entrancePhase==='pending','is-arriving':entrancePhase==='playing','is-floating':floating,'is-expanded':expanded,'without-character':islandOnly,'is-rounded':settings.island.shape==='rounded','is-peeked':peeked,'peek-left':settings.companion.peekEdge==='left','is-revealing-peek':revealingPeek,'reduce-motion':settings.companion.reducedMotion}" :style="tab==='home'&&!privacy&&homeHeight?{'--home-height':`${homeHeight}px`}:undefined" aria-label="Buzu companion" @pointermove.capture="moveOnSurface" @pointerleave="leaveSurface" @focusin="focusIn" @focusout="focusOut" @transitionend="transitionEnd" @animationend="arrivalEnded" @click="surfaceClick">
+  <section ref="surface" class="island" :data-compact="compactMode" :class="{'is-cinematic':cinematicEntrance&&entrancePhase==='playing','awaiting-arrival':entrancePhase==='pending','is-arriving':entrancePhase==='playing','is-floating':floating,'is-expanded':expanded,'without-character':islandOnly,'is-rounded':settings.island.shape==='rounded','is-peeked':peeked,'peek-left':settings.companion.peekEdge==='left','is-revealing-peek':revealingPeek,'reduce-motion':settings.companion.reducedMotion}" :style="(tab==='home'||tab==='settings')&&!privacy&&homeHeight?{'--home-height':`${homeHeight}px`}:undefined" aria-label="Buzu companion" @pointermove.capture="moveOnSurface" @pointerleave="leaveSurface" @focusin="focusIn" @focusout="focusOut" @transitionend="transitionEnd" @animationend="arrivalEnded" @click="surfaceClick">
    <div v-if="ready&&!islandOnly" class="island-character" :inert="peeked" :style="{visibility:peeked?'hidden':undefined}" @pointerdown="headDown" @pointermove="headMove" @pointerup="headUp" @pointercancel="down=null">
-    <FlameCharacter ref="character" accessible-label="Buzu: follow the pointer, click for a reaction, or drag to move and detach. Right-click for controls." :native-drag="native" :accessory="appearanceAccessory" :cinema-glasses="showCinema" :view="0" :outfit="settings.outfit" :outfit-color="settings.companion.colors[settings.outfit]" :body-visible="floating&&!layout.headOnly" :idle-body-motion="settings.companion.idleMotion" :listening-to-music="showMusicNotes&&!chatBusy" :frame-rate="frameRate" :voice-enabled="!settings.muted&&!privacy&&!speechActive" :voice-volume="settings.island.volume/100" :expression="expression" :expression-request="request" :tracking-mode="entrancePhase==='done'?settings.island.tracking:'off'" :pointer-source="native?'desktop':'window'" :approach-profile="privacy||entrancePhase!=='done'?'quiet':settings.companion.personality" :reduced-motion="settings.companion.reducedMotion" :flame-strength="1" @native-drag="pickup" @ready="controllerReady" @status="arrivalStatus" @voice-status="voiceStatus" @interaction="conversationInterrupted"/>
+    <FlameCharacter ref="character" accessible-label="Buzu: follow the pointer, click for a reaction, or drag to move and detach. Right-click for controls." :native-drag="native" :accessory="appearanceAccessory" :cinema-glasses="showCinema" :view="0" :outfit="settings.outfit" :outfit-color="settings.companion.colors[settings.outfit]" :body-visible="floating&&!layout.headOnly" :idle-body-motion="settings.companion.idleMotion" :listening-to-music="showMusicNotes&&!chatBusy" :frame-rate="frameRate" :voice-enabled="!settings.muted&&!privacy&&!speechActive" :voice-volume="settings.island.volume/100" :expression="expression" :expression-request="request" :tracking-mode="entrancePhase==='done'?settings.island.tracking:'off'" :pointer-source="native?'desktop':'window'" :approach-profile="privacy||entrancePhase!=='done'?'quiet':settings.companion.personality" :reduced-motion="settings.companion.reducedMotion" :resting-mood="restingMood" :speech-level="spokenLevel" :flame-strength="1" @native-drag="pickup" @ready="controllerReady" @status="arrivalStatus" @voice-status="voiceStatus" @interaction="conversationInterrupted"/>
     <IslandMusicNotes v-if="showMusicNotes" :floating="floating" :full-body="floating&&!layout.headOnly" :reduced-motion="settings.companion.reducedMotion" :eco="ecoActive(snapshot)"/>
     <IslandCinemaPopcorn v-if="showCinema" :floating="floating" :full-body="floating&&!layout.headOnly"/>
    </div>
@@ -365,7 +577,13 @@ onBeforeUnmount(()=>{if(native&&!islandOnly)void command('speech_cancel');conver
     </svg>
    </button>
    <div class="compact-content" :inert="expanded||snapshot.peeked" :aria-hidden="expanded||snapshot.peeked">
-    <button ref="compactButton" class="compact-summary" :aria-expanded="expanded" aria-controls="island-panel" :aria-label="`Open Buzu Island. Shortcut ${settings.island.shortcut}${caption?`. ${caption}`:''}${unread?`. ${unread} unread`:''}`" @click="activateCompact" @keydown.enter.prevent="openPanel(true)" @keydown.space.prevent="openPanel(true)">
+    <button ref="compactButton" class="compact-summary" :aria-expanded="expanded" aria-controls="island-panel" :aria-label="`Open Buzu Island. Shortcut ${settings.island.shortcut}${wakeListening&&!privacy?'. Listening for Buzu':''}${caption?`. ${caption}`:''}${unread?`. ${unread} unread`:''}`" @click="activateCompact" @keydown.enter.prevent="openPanel(true)" @keydown.space.prevent="openPanel(true)">
+      <span v-if="wakeActive" class="compact-listen" :data-phase="wakePhase">
+       <span class="listen-ring" aria-hidden="true"><IslandIcon name="mic"/></span>
+       <span class="listen-body"><span class="compact-caption">{{wakeText[wakePhase]}}</span><span v-if="wakePhase==='listening'" class="listen-level" aria-hidden="true"><i :style="{transform:`scaleX(${micLevel})`}"/></span></span>
+      </span>
+      <template v-else>
+      <span v-if="wakeListening&&!privacy" class="compact-wake" title="Listening for “Buzu”" aria-hidden="true"><IslandIcon name="mic"/></span>
       <span v-if="compactNotice" class="compact-bell" aria-hidden="true"><IslandIcon name="bell"/></span>
       <span v-if="mediaCaption" class="compact-media">
        <MediaSpectrum v-if="!expanded&&!floating&&media?.spectrum==='live'" :style-id="settings.companion.media.style" :reduced-motion="settings.companion.reducedMotion"/>
@@ -374,9 +592,10 @@ onBeforeUnmount(()=>{if(native&&!islandOnly)void command('speech_cancel');conver
       <span v-else-if="caption" class="compact-caption" dir="auto">{{caption}}</span>
       <IslandIcon v-else name="expand" class="compact-expand"/>
       <span v-if="unread&&!compactNotice" class="compact-unread" aria-hidden="true"/>
+      </template>
     </button>
    </div>
-   <span class="sr-only" role="status">{{compactNotice?`${compactNotice.source}: ${compactNotice.title}`:''}}</span>
+   <span class="sr-only" role="status">{{wakeActive?wakeText[wakePhase]:compactNotice?`${compactNotice.source}: ${compactNotice.title}`:''}}</span>
    <div id="island-panel" class="expanded-content" :inert="!expanded" :aria-hidden="!expanded">
     <header class="island-header">
      <nav class="island-tabs" aria-label="Navigation">
@@ -385,12 +604,12 @@ onBeforeUnmount(()=>{if(native&&!islandOnly)void command('speech_cancel');conver
       <button :aria-pressed="tab==='mic'" aria-label="Microphone" title="Microphone" @click="chooseTab('mic')"><IslandIcon name="mic"/><span aria-hidden="true">Voice</span></button>
      </nav>
      <nav class="island-tools" aria-label="Controls">
-      <button :aria-pressed="tab==='settings'" aria-label="Quick settings" title="Quick settings" @click="chooseTab('settings')"><IslandIcon name="settings"/></button>
-      <button :aria-pressed="tab==='sound'" aria-label="Sound" title="Sound" @click="chooseTab('sound')"><IslandIcon :name="settings.muted?'mute':'sound'"/></button>
+      <button :aria-pressed="tab==='settings'" aria-label="Quick settings" title="Quick settings, sound and all settings" @click="chooseTab('settings')"><IslandIcon name="settings"/></button>
       <button aria-label="Collapse island" title="Collapse · Esc" @click="openPanel(false)"><IslandIcon name="close"/></button>
      </nav>
     </header>
     <div class="panel-content" :class="{'island-home':tab==='home'&&!privacy,'island-chat':tab==='chat'&&!privacy}" dir="ltr">
+     <AssistantCard v-if="native&&!privacy" v-show="tab==='chat'&&expanded"/>
      <ChatPanel v-if="!privacy&&((tab==='chat'&&expanded)||chatBusy||voiceDraft?.send)" v-show="tab==='chat'&&expanded" :active="tab==='chat'&&expanded" :inert="tab!=='chat'||!expanded" :prefill="voiceDraft" @prefill-used="voiceDraft=null" @busy="chatBusy=$event" @expand="expandChat"/>
      <template v-if="privacy"><div class="future-panel"><IslandIcon name="shield"/><h1>A little privacy.</h1><p>Context and expression previews are hidden. Your preferences stay saved.</p><button class="primary-button" @click="session.edit('companion.privacy',false)">Turn Privacy Shield off</button></div></template>
      <div v-else-if="tab==='home'" ref="homeContent" class="island-home-content">
@@ -413,66 +632,54 @@ onBeforeUnmount(()=>{if(native&&!islandOnly)void command('speech_cancel');conver
         </div>
        </div>
       </section>
-      <section class="home-notifications" aria-labelledby="notifications-heading">
-       <div class="home-notifications-summary">
-        <span class="notification-bell"><IslandIcon name="bell"/></span>
-        <div><h1 id="notifications-heading">Notifications</h1><small v-if="inbox?.unread">{{inbox.unread}} unread</small><small v-else-if="!inbox?.items.length">No notifications yet</small></div>
-        <button v-if="inbox?.unread" class="text-button mark-notices" :disabled="markingNotices" @click="markAllNoticesRead">Mark all read</button>
-        <button class="text-button inbox-link" aria-label="Open inbox" @click="dashboard('notifications')">Inbox <IslandIcon name="chevron"/></button>
-       </div>
-       <ul v-if="inbox?.items.length" class="island-notice-list">
-        <li v-for="notice in inbox.items.slice(0,2)" :key="notice.id">
-         <div><strong dir="auto"><i v-if="!notice.read" class="compact-unread" aria-hidden="true"/>{{notice.title}}</strong><small dir="auto">{{notice.source}}</small></div>
-        </li>
-       </ul>
-      </section>
-      <section class="home-controls" aria-labelledby="quick-controls-heading">
-       <h2 id="quick-controls-heading">Quick controls</h2>
-       <div class="home-control-grid">
-        <button type="button" title="Follow Windows playback" :aria-pressed="settings.companion.media.enabled" @click="session.edit('companion.media.enabled',!settings.companion.media.enabled)">
-         <IslandIcon name="playback"/><span>Media</span>
-        </button>
-        <button type="button" :title="settings.companion.media.enabled?'Show the audio spectrum':'Turn on Media first'" :aria-pressed="settings.companion.media.enabled&&settings.companion.media.spectrum" :disabled="!settings.companion.media.enabled" @click="session.edit('companion.media.spectrum',!settings.companion.media.spectrum)">
-         <IslandIcon name="spectrum"/><span>Spectrum</span>
-        </button>
-        <button type="button" title="Limit Buzu’s drawing to 15 FPS" :aria-pressed="settings.companion.eco" @click="session.edit('companion.eco',!settings.companion.eco)">
-         <IslandIcon name="eco"/><span>Eco Mode</span>
-        </button>
+      <section v-if="now" class="home-now" :data-kind="now.kind" aria-label="Needs your attention">
+       <span class="home-now-icon" aria-hidden="true"><IslandIcon name="bell"/></span>
+       <div class="home-now-text"><strong dir="auto" :title="now.notice.title">{{now.notice.title}}</strong><small dir="auto">{{now.kind==='reminder'?'Reminder':now.notice.source}}</small></div>
+       <div class="home-now-actions">
+        <template v-if="now.kind==='reminder'">
+         <button type="button" class="text-button" @click="noticeAction('snooze',now.notice.id)">Snooze 10m</button>
+         <button type="button" class="text-button" @click="noticeAction('dismiss',now.notice.id)">Done</button>
+        </template>
+        <button v-else type="button" class="text-button" @click="noticeAction('read',now.notice.id)">Mark read</button>
+        <button v-if="now.more" type="button" class="home-now-more" :aria-label="`${now.more} more in Inbox`" :title="`${now.more} more in Inbox`" @click="dashboard('notifications')">+{{now.more}}</button>
        </div>
       </section>
-      <nav class="island-destinations" aria-label="Buzu tools">
-       <button @click="dashboard('studio')"><IslandIcon name="studio"/><span>Buzu Studio<small>Outfits &amp; reactions</small></span><IslandIcon name="chevron"/></button>
-       <div class="island-taskbar">
-        <button class="island-taskbar-settings" type="button" aria-label="Taskbar settings" title="Taskbar settings" @click="dashboard('taskbar')"><IslandIcon name="taskbar"/><span>Taskbar<small role="status">{{taskbarStatus}}</small></span></button>
-        <button class="island-switch island-taskbar-switch" type="button" role="switch" aria-label="Buzu taskbar" :title="taskbarUnavailable||(taskbarEnabled?'Turn off Buzu taskbar':'Turn on Buzu taskbar')" :aria-checked="taskbarEnabled" :disabled="taskbarDisabled" @click="toggleTaskbar"/>
-       </div>
+      <IslandWidgets :prefs="settings.companion" :location="widgetState.location" :countdown="widgetState.countdown" :active="widgetsActive" :native="native" :pomodoro="native&&!privacy?pomodoro:null" @weather="lastWeather=$event" @settings="dashboard('notifications')" @pomodoro="pomodoro=$event"/>
+      <nav class="home-toggles" aria-label="Quick toggles">
+       <button type="button" class="home-chip" :aria-pressed="settings.muted" :aria-label="settings.muted?'Unmute Buzu':'Mute Buzu'" :title="settings.muted?'Unmute Buzu':'Mute Buzu'" @click="session.edit('muted',!settings.muted)"><IslandIcon :name="settings.muted?'mute':'sound'"/></button>
+       <button type="button" class="home-chip" aria-label="Media" title="Media · follow Windows playback" :aria-pressed="settings.companion.media.enabled" @click="session.edit('companion.media.enabled',!settings.companion.media.enabled)"><IslandIcon name="playback"/></button>
+       <button type="button" class="home-chip" aria-label="Spectrum" :title="settings.companion.media.enabled?'Spectrum · show the audio spectrum':'Spectrum · turn on Media first'" :aria-pressed="settings.companion.media.enabled&&settings.companion.media.spectrum" :disabled="!settings.companion.media.enabled" @click="session.edit('companion.media.spectrum',!settings.companion.media.spectrum)"><IslandIcon name="spectrum"/></button>
+       <button type="button" class="home-chip" aria-label="Eco Mode" title="Eco Mode · limit Buzu’s drawing to 15 FPS" :aria-pressed="settings.companion.eco" @click="session.edit('companion.eco',!settings.companion.eco)"><IslandIcon name="eco"/></button>
+       <button type="button" class="home-chip" aria-label="Buzu taskbar" :title="taskbarUnavailable||`Buzu taskbar · ${taskbarStatus}`" :aria-pressed="taskbarEnabled" :disabled="taskbarDisabled" @click="toggleTaskbar"><IslandIcon name="taskbar"/></button>
+       <span class="home-chip-divider" aria-hidden="true"/>
+       <button type="button" class="home-chip" aria-label="Open Buzu Studio" title="Buzu Studio · outfits &amp; reactions" @click="dashboard('studio')"><IslandIcon name="studio"/></button>
+       <button type="button" class="home-chip" aria-label="Open inbox" title="Inbox" @click="dashboard('notifications')"><IslandIcon name="bell"/><i v-if="inbox?.unread" class="home-chip-dot" aria-hidden="true"/></button>
       </nav>
+      <IslandMacros v-if="native&&!privacy&&widgetsActive" @more="dashboard('actions')"/>
      </div>
-     <template v-else-if="tab==='settings'">
+     <div v-else-if="tab==='settings'" ref="homeContent" class="island-settings-content">
       <div class="island-section-heading">
        <h1>Quick settings</h1>
        <small v-if="ecoActive(snapshot)" id="quick-eco-limit">Eco Mode · 15 FPS</small>
       </div>
       <IslandQuickSettings :settings="settings" :floating-size="floatingSize" :head-only="layout.headOnly" :eco-active="ecoActive(snapshot)" @edit="session.edit" @resize="resizeBuzu" @display="displayBuzu"/>
-     </template>
-     <template v-else-if="tab==='sound'">
-      <h1 class="island-section-title">Buzu’s sound</h1>
       <section class="island-sound" aria-label="Voice and interface sound controls">
        <div class="sound-volume">
-        <div><label for="island-voice-volume">Voice volume</label><output for="island-voice-volume">{{settings.muted?'Muted':`${settings.island.volume}%`}}</output></div>
-        <div><button class="sound-toggle" :aria-pressed="settings.muted" :aria-label="settings.muted?'Unmute Buzu':'Mute Buzu'" @click="session.edit('muted',!settings.muted)"><IslandIcon :name="settings.muted?'mute':'sound'"/></button><input id="island-voice-volume" :value="settings.island.volume" type="range" min="0" max="100" step="5" @change="session.edit('island.volume',Number(($event.target as HTMLInputElement).value))"></div>
+        <button class="sound-toggle" :aria-pressed="settings.muted" :aria-label="settings.muted?'Unmute Buzu':'Mute Buzu'" :title="settings.muted?'Unmute Buzu':'Mute Buzu'" @click="session.edit('muted',!settings.muted)"><IslandIcon :name="settings.muted?'mute':'sound'"/></button>
+        <input id="island-voice-volume" aria-label="Voice volume" :value="settings.island.volume" type="range" min="0" max="100" step="5" @change="session.edit('island.volume',Number(($event.target as HTMLInputElement).value))">
+        <output for="island-voice-volume">{{settings.muted?'Muted':`${settings.island.volume}%`}}</output>
        </div>
-       <label class="sound-interface"><span>Interface sounds</span><input class="island-switch" type="checkbox" role="switch" :checked="settings.companion.interfaceSounds" @change="session.edit('companion.interfaceSounds',($event.target as HTMLInputElement).checked)"></label>
-       <button class="sound-preview" :disabled="settings.muted||settings.island.volume===0||speechActive" @click="perform('happy')"><IslandIcon name="play"/> Play voice sample</button>
+       <div class="sound-row">
+        <label class="sound-interface"><input class="island-switch" type="checkbox" role="switch" :checked="settings.companion.interfaceSounds" @change="session.edit('companion.interfaceSounds',($event.target as HTMLInputElement).checked)"><span>Interface sounds</span></label>
+        <button class="sound-preview" :disabled="settings.muted||settings.island.volume===0||speechActive" @click="perform('happy')"><IslandIcon name="play"/> Voice sample</button>
+       </div>
       </section>
-     </template>
-     <SpeechPanel v-else-if="tab==='mic'&&expanded" :status="speechState" :chat-busy="chatBusy" @use="voiceToChat" @settings="openSpeechSettings"/>
+     </div>
+     <SpeechPanel v-else-if="tab==='mic'&&expanded" :status="speechState" :chat-busy="chatBusy" :level="micLevel" :listening="wakePhase==='listening'" @use="voiceToChat" @settings="openSpeechSettings"/>
     </div>
-    <footer v-if="privacy||tab==='home'||tab==='settings'" class="island-footer">
-     <template v-if="privacy||tab==='settings'">
-      <button @click="peek"><IslandIcon name="peek"/>Peek at edge</button>
-      <button @click="command('desktop_visibility',{visible:false})"><IslandIcon name="hide"/>Hide Buzu</button>
-     </template>
+    <footer v-if="privacy||tab==='settings'" class="island-footer">
+     <button @click="peek"><IslandIcon name="peek"/>Peek at edge</button>
+     <button @click="command('desktop_visibility',{visible:false})"><IslandIcon name="hide"/>Hide Buzu</button>
      <button class="island-dashboard" @click="dashboard()"><IslandIcon name="dashboard"/>All settings</button>
     </footer>
    </div>

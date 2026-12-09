@@ -15,6 +15,7 @@ pub(crate) enum Action {
     },
     List,
     Desktop(crate::desktop_tools::Request),
+    Assistant(crate::assistant::files::Request),
 }
 
 impl Action {
@@ -24,6 +25,10 @@ impl Action {
                 request_excerpt, ..
             } => excerpt_matches(latest_user_text, request_excerpt),
             Self::List => true,
+            Self::Assistant(request) => excerpt_matches(
+                &unquoted(latest_user_text),
+                &unquoted(&request.request_excerpt),
+            ),
             Self::Desktop(request) => {
                 matches!(
                     request.operation,
@@ -239,6 +244,11 @@ impl Calls {
         if call.name == crate::desktop_tools::TOOL {
             return crate::desktop_tools::Request::parse(&call.arguments)
                 .map(Action::Desktop)
+                .map(Some);
+        }
+        if call.name == crate::assistant::files::TOOL {
+            return crate::assistant::files::Request::parse(&call.arguments)
+                .map(Action::Assistant)
                 .map(Some);
         }
         if call.name != NAME {

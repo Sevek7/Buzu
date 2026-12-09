@@ -15,13 +15,18 @@ import {attachFlameInteractions} from '../interactions/attachFlameInteractions';
 import type {InteractionReaction} from '../interactions/BuzuInteractionEngine';
 import {FlameSuspension} from './FlameSuspension';
 import type {ConversationCue} from '../chat/conversationActing';
-const props=defineProps<{view:number;outfit:FlameOutfit;outfitColor?:string;accessory?:AccessoryChoice;cinemaGlasses?:boolean;nativeDrag?:boolean;voiceEnabled?:boolean;voiceVolume?:number;bodyVisible:boolean;idleBodyMotion?:boolean;listeningToMusic?:boolean;frameRate?:FrameRateLimit;expression:FlameExpression;expressionRequest:number;trackingMode:FlameTrackingMode;pointerSource?:'window'|'desktop';flameStrength:number;approachProfile?:'quiet'|'balanced'|'playful';reducedMotion?:boolean;accessibleLabel?:string}>();
+import type {Mood} from '../character/characterTypes';
+const props=defineProps<{view:number;outfit:FlameOutfit;outfitColor?:string;accessory?:AccessoryChoice;cinemaGlasses?:boolean;nativeDrag?:boolean;voiceEnabled?:boolean;voiceVolume?:number;bodyVisible:boolean;idleBodyMotion?:boolean;listeningToMusic?:boolean;frameRate?:FrameRateLimit;expression:FlameExpression;expressionRequest:number;trackingMode:FlameTrackingMode;pointerSource?:'window'|'desktop';flameStrength:number;approachProfile?:'quiet'|'balanced'|'playful';reducedMotion?:boolean;restingMood?:Mood;accessibleLabel?:string;speechLevel?:()=>number|null}>();
 const emit=defineEmits<{ready:[AnimationController];status:[AnimationStatus];expressionComplete:[request:number];voiceStatus:[status:VoiceStatus];interaction:[name:FlameExpression|null];nativeDrag:[]}>();
 const artwork=ref<InstanceType<typeof FlameRenderer>>(),area=ref<HTMLElement>();
 let controller:AnimationController|undefined,rig:FlameRig|undefined,playback:FlameExpressionPlayback|undefined,voice:FlameVoicePlayer|undefined;
 let interactions:ReturnType<typeof attachFlameInteractions>|undefined,interactionRequest=0,dizzyStarted=0;
 const suspension=new FlameSuspension();
-let conversationOwned=false,conversationRequest=1_000_000;
+let conversationOwned=false,conversationRequest=1_000_000,moodRequest=3_000_000;
+// Resting mood (time/battery) only shades the idle state; any performance,
+// drag or conversation owns the character until it returns to idle.
+const restingIdle=()=>!conversationOwned&&!playback?.isPlaying&&!voice?.currentCue&&!controller?.isDragging&&controller?.machine.current==='idle';
+function rest(){if(props.restingMood!==undefined&&controller&&restingIdle())controller.setMood(props.restingMood);}
 const canNodToMusic=()=>!conversationOwned&&!playback?.isPlaying&&!voice?.currentCue;
 
 function expression(){
@@ -62,9 +67,10 @@ onMounted(()=>{
   // At 15 FPS drawing samples are ~67 ms apart; retain their full elapsed time
   // in the visual springs/transitions instead of clamping them to 50 ms.
   const maxDelta=props.frameRate===15?.1:.05;
-  interactions?.update();rig!.setVoiceLevel(speech?.active??false,speech?.level??0);rig!.render(suspension.sample(s,controller!.elapsedSeconds,controller!.isDragging,maxDelta,props.bodyVisible),maxDelta);
+  interactions?.update();const spoken=props.speechLevel?.()??null;rig!.setVoiceLevel(spoken!==null||(speech?.active??false),spoken??speech?.level??0);rig!.render(suspension.sample(s,controller!.elapsedSeconds,controller!.isDragging,maxDelta,props.bodyVisible),maxDelta);
  });
  playback=new FlameExpressionPlayback(controller,rig,request=>{
+  if(request===moodRequest)return;
   if(request===conversationRequest){conversationOwned=false;return;}
   if(request<0){voice?.stop();interactions?.settled();emit('interaction',null);}else emit('expressionComplete',request);
  });
@@ -76,7 +82,7 @@ onMounted(()=>{
   available:()=>!conversationOwned&&!playback?.isPlaying&&controller?.machine.current==='idle'&&!voice?.currentCue,
   externalPointer:()=>props.pointerSource==='desktop',trackingEnabled:()=>props.trackingMode!=='off',approachProfile:()=>props.approachProfile??'balanced'
  });
- controller.onStatus=s=>{if(s.paused)interactions?.cancel();voice?.update(controller!.elapsedSeconds,s.paused);emit('status',s);};
+ controller.onStatus=s=>{if(s.paused)interactions?.cancel();rest();voice?.update(controller!.elapsedSeconds,s.paused);emit('status',s);};
  rig.setView(props.view,true);rig.setOutfit(props.outfit);rig.setOutfitColor(props.outfit,props.outfitColor??null);
  rig.setAccessories(props.accessory);rig.setBodyVisible(props.bodyVisible);rig.setFlameStrength(props.flameStrength);configureFlameTracking(controller,props.trackingMode);
  controller.setMusicPose(props.listeningToMusic?canNodToMusic:null);
@@ -95,6 +101,7 @@ watch(()=>props.listeningToMusic,value=>controller?.setMusicPose(value?canNodToM
 watch(()=>props.frameRate,v=>controller?.setFrameRateLimit(v??'unlimited'));
 watch(()=>props.reducedMotion,v=>controller?.setReducedMotion(v?true:null));
 watch(()=>props.flameStrength,v=>rig?.setFlameStrength(v));
+watch(()=>props.restingMood,v=>{if(!v||v==='neutral')controller?.setMood('neutral');else rest();});
 watch(()=>props.trackingMode,mode=>{if(controller)configureFlameTracking(controller,mode);});
 function playMotion(name:BehaviorName){
  conversationOwned=false;
@@ -122,7 +129,13 @@ function conversationCue(cue:ConversationCue){
  playback.play(cue.phase==='error'?'worried':'proud',++conversationRequest,recording??false,cue.phase==='error'?.5:.35);
  if(recording)voice?.play('idle_content',controller.elapsedSeconds,recording);return true;
 }
-defineExpose({playMotion,auditionVoice,conversationCue,clearConversation,unlockVoice:()=>voice?.unlock(),exportSvg:()=>rig?.exportSvg()??'',
+/** Silent ambient/charging beat through the existing playback; refused while anything else owns Buzu. */
+function moodCue(name:FlameExpression,strength:number,speak:boolean){
+ if(!controller||!rig||!playback||controller.paused||!restingIdle())return false;
+ const cue=speak&&props.voiceEnabled!==false&&(props.voiceVolume??1)>0?voice?.select(name)??null:null;
+ playback.play(name,++moodRequest,cue??false,strength);if(cue)voice?.play(name,controller.elapsedSeconds,cue);return true;
+}
+defineExpose({playMotion,auditionVoice,conversationCue,clearConversation,moodCue,unlockVoice:()=>voice?.unlock(),exportSvg:()=>rig?.exportSvg()??'',
  // Launch-only acting uses the existing playback/rig clock, with no recording.
  entrancePose:(name:'proud'|'neutral')=>{conversationOwned=false;if(controller){voice?.stop();rig?.clearVoice();playback?.play(name,props.expressionRequest,false,1,.55);}},
  finishNativeDrag:(cancelled=false)=>interactions?.finishNativeDrag(cancelled),

@@ -8,13 +8,13 @@ import {useSpeechLibrary} from './useSpeechLibrary';
 import './speech.css';
 const emit=defineEmits<{models:[]}>();
 const {state,error,notice,working,load,action,isDisposed}=useSpeechLibrary();
-const draft=ref<SpeechConfig>(),dirty=ref(false),recordKey=ref(false),devices=ref<{id:string;name:string;default:boolean}[]>([]);
+const draft=ref<SpeechConfig>(),dirty=ref(false),recordKey=ref<false|'voice'|'dictation'>(false),devices=ref<{id:string;name:string;default:boolean}[]>([]);
 const selected=computed(()=>state.value?.models.find(m=>m.id===state.value?.config.model));
 const languages=computed(()=>selected.value?languageOptions(selected.value):[]);
 watch(state,value=>{if(value&&!dirty.value)draft.value={...value.config};});
-async function save(){if(!draft.value)return;const {language,device,shortcut,shortcutEnabled,shortcutMode}=draft.value;const edited={language,device,shortcut,shortcutEnabled,shortcutMode};await action(async()=>{const latest=await speechCall<SpeechSettings>('speech_settings');await speechCall('speech_configure',{config:{...latest.config,...edited},revision:latest.revision});if(!isDisposed()){dirty.value=false;notice.value='Microphone and shortcut settings saved.';}});}
+async function save(){if(!draft.value)return;const {language,device,shortcut,shortcutEnabled,shortcutMode,dictationEnabled,dictationShortcut}=draft.value;const edited={language,device,shortcut,shortcutEnabled,shortcutMode,dictationEnabled,dictationShortcut};await action(async()=>{const latest=await speechCall<SpeechSettings>('speech_settings');await speechCall('speech_configure',{config:{...latest.config,...edited},revision:latest.revision});if(!isDisposed()){dirty.value=false;notice.value='Microphone and shortcut settings saved.';}});}
 async function microphones(){try{const list=await speechCall<typeof devices.value>('speech_devices');if(!isDisposed())devices.value=list;}catch(e){if(!isDisposed())error.value=String(e);}}
-function keydown(event:KeyboardEvent){if(!recordKey.value)return;event.preventDefault();event.stopPropagation();if(event.key==='Escape'){recordKey.value=false;return;}if(event.repeat)return;const chord=shortcutFromEvent(event);if(chord&&draft.value){draft.value.shortcut=chord;dirty.value=true;recordKey.value=false;}}
+function keydown(event:KeyboardEvent){if(!recordKey.value)return;event.preventDefault();event.stopPropagation();if(event.key==='Escape'){recordKey.value=false;return;}if(event.repeat)return;const chord=shortcutFromEvent(event);if(chord&&draft.value){if(recordKey.value==='dictation')draft.value.dictationShortcut=chord;else draft.value.shortcut=chord;dirty.value=true;recordKey.value=false;}}
 onMounted(()=>window.addEventListener('keydown',keydown,true));
 onBeforeUnmount(()=>window.removeEventListener('keydown',keydown,true));
 </script>
@@ -33,9 +33,12 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',keydown,true));
      <option value="hold">Hold to record, release to send</option>
     </select>
    </label>
-   <div class="button-row"><button :disabled="working||state.busy||!draft.shortcutEnabled" @click="recordKey=!recordKey">{{recordKey?'Press your shortcut… (Esc cancels)':draft.shortcut}}</button><span class="speech-detail">Default: Ctrl + `. The shortcut sends the transcript to the selected chat provider.</span></div>
+   <div class="button-row"><button :disabled="working||state.busy||!draft.shortcutEnabled" @click="recordKey=recordKey?false:'voice'">{{recordKey==='voice'?'Press your shortcut… (Esc cancels)':draft.shortcut}}</button><span class="speech-detail">Default: Ctrl + `. The shortcut sends the transcript to the selected chat provider.</span></div>
    <p v-if="state.config.shortcutEnabled&&!state.shortcutAvailable" class="speech-error">The saved voice shortcut is unavailable. Choose another and save.</p>
-   <div class="button-row"><button class="primary" :disabled="working||state.busy||recordKey" @click="save">{{working?'Saving…':'Save voice settings'}}</button><button :disabled="working" @click="dirty=false;load()">Reload saved settings</button></div>
+   <h3 class="speech-subtitle">Dictation into any app</h3>
+   <label class="speech-check"><input v-model="draft.dictationEnabled" type="checkbox" :disabled="working||state.busy">Type what I say into the app in front</label>
+   <div class="button-row"><button :disabled="working||state.busy||!draft.dictationEnabled" @click="recordKey=recordKey?false:'dictation'">{{recordKey==='dictation'?'Press your shortcut… (Esc cancels)':draft.dictationShortcut}}</button><span class="speech-detail">Default: Ctrl + Alt + D. Click into a text box, press it and talk; Buzu stops when you pause (or press it again) and types the words there. Never into password fields or apps on your Voice Assistant “Never look at” list, and nothing is sent anywhere.</span></div>
+   <div class="button-row"><button class="primary" :disabled="working||state.busy||recordKey!==false" @click="save">{{working?'Saving…':'Save voice settings'}}</button><button :disabled="working" @click="dirty=false;load()">Reload saved settings</button></div>
    <p class="speech-detail">The microphone opens only when you start recording. Raw audio is not saved. Sending a transcript uses your selected chat provider.</p>
    <details class="speech-credits"><summary>Third-party licenses</summary><pre>{{state.attribution}}</pre></details>
   </template>

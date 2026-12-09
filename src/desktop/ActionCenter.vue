@@ -111,6 +111,7 @@ onBeforeUnmount(() => { disposed = true; off?.(); });
   <div class="action-center">
     <p v-if="!native" class="preview-banner">Open Buzu for Windows to save recipes and run actions.</p>
     <p v-if="error||state?.error" class="dashboard-alert" role="alert">{{error||state?.error}}</p>
+    <p class="group-intro">Recipes are also your voice macros: say “Buzu, run <em>name</em>” or tap it on the island's Home. A macro started that way runs every step without asking, except closing apps and integration tools, which wait for your Confirm.</p>
     <div class="action-toolbar">
       <nav aria-label="Action Center views">
         <button :aria-pressed="tab==='recipes'" @click="show('recipes')">Recipes</button>

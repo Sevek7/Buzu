@@ -3,19 +3,25 @@
 mod actions;
 mod activity;
 mod admin_powershell;
+mod assistant;
 mod chat;
+mod clock_time;
 mod computer;
 mod computer_catalog;
 mod context;
 mod cursor_gate;
 mod desktop_policy;
 mod desktop_tools;
+mod device_control;
+mod dictation;
 #[cfg(windows)]
 mod dock_file_drop;
 #[cfg(windows)]
 mod dock_genie;
 #[cfg(windows)]
 mod dock_icons;
+#[cfg(windows)]
+mod dock_peek;
 #[cfg(windows)]
 mod dock_recent;
 #[cfg(windows)]
@@ -34,8 +40,12 @@ mod island;
 mod island_anchor;
 mod launch_entrance;
 mod media;
+mod notify_watch;
 mod placement;
+mod pomodoro;
 mod preferences;
+mod problem_report;
+mod profile;
 mod registered_apps;
 mod runtime_paths;
 mod screen_message;
@@ -46,6 +56,11 @@ mod start_apps;
 mod taskbar_trial;
 #[cfg(windows)]
 mod taskbar_visibility;
+mod tts;
+mod updates;
+mod user_files;
+mod wake;
+mod widgets;
 #[cfg(windows)]
 mod windows_cursor;
 #[cfg(windows)]
@@ -119,8 +134,14 @@ struct Settings {
     muted: bool,
     dashboard_theme: String,
     island: island::IslandSettings,
+    // Files saved before a section existed take that section's own defaults,
+    // not the fresh-install ones below.
+    #[serde(default)]
     companion: preferences::CompanionPreferences,
+    #[serde(default)]
     desktop: desktop_policy::DesktopPreferences,
+    // Older settings files without a taskbar section keep the Windows taskbar.
+    #[serde(default)]
     taskbar: preferences::TaskbarPreferences,
 }
 impl Default for Settings {
@@ -130,13 +151,32 @@ impl Default for Settings {
             width: 220,
             head_only: true,
             fps: json!(30),
-            outfit: "business".into(),
+            // Fresh installs start from the owner's tuned setup (9 December 2026).
+            // Older files missing a section keep the earlier per-section defaults.
+            outfit: "explorer".into(),
             muted: false,
             dashboard_theme: "glass".into(),
             island: Default::default(),
-            companion: Default::default(),
-            desktop: Default::default(),
-            taskbar: Default::default(),
+            companion: preferences::CompanionPreferences {
+                widget_weather: true,
+                auto_update: true,
+                media: media::Preferences {
+                    enabled: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            desktop: desktop_policy::DesktopPreferences {
+                placement: "smart".into(),
+                ..Default::default()
+            },
+            // Fresh installs start with the Buzu taskbar on.
+            taskbar: preferences::TaskbarPreferences {
+                enabled: true,
+                display: "all".into(),
+                genie_minimize: false,
+                ..Default::default()
+            },
         }
     }
 }
@@ -159,7 +199,7 @@ impl Settings {
             self.fps = json!(30);
         }
         if !OUTFITS.contains(&self.outfit.as_str()) {
-            self.outfit = "business".into();
+            self.outfit = "explorer".into();
         }
         self
     }
@@ -177,6 +217,9 @@ struct Snapshot {
     settings_revision: u64,
     peeked: bool,
     on_battery: bool,
+    /// Remaining charge from the same event-driven power status; None without
+    /// a system battery. Used only for the companion's resting mood.
+    battery_percent: Option<u8>,
     desktop: desktop_policy::RuntimeView,
     runtime_revision: u64,
 }
@@ -213,6 +256,12 @@ fn compact_surface(app: &AppHandle, detached: bool, rounded: bool) -> placement:
 }
 fn expanded_surface_height(app: &AppHandle, detached: bool) -> f64 {
     host(app).expanded_surface_height.lock().unwrap()[usize::from(detached)]
+}
+const QUIT_FLAG: &str = "--buzu-quit";
+static FRESH_INSTALL: AtomicBool = AtomicBool::new(false);
+/// True on the very first launch on this PC (no settings file existed).
+pub(crate) fn fresh_install() -> bool {
+    FRESH_INSTALL.load(Ordering::SeqCst)
 }
 fn snapshot(app: &AppHandle) -> Snapshot {
     let mut s = host(app).snapshot.lock().unwrap().clone();
@@ -268,6 +317,10 @@ fn publish(app: &AppHandle) {
     context::sync_lifecycle(app, &current);
     activity::sync_lifecycle(app, &current);
     media::sync_lifecycle(app, &current);
+    if current.suspended || current.settings.companion.privacy || !current.visible || current.paused
+    {
+        assistant::clear(app);
+    }
     if current.suspended || current.settings.companion.privacy {
         actions::interrupt_admin(app);
         if let Some(actions) = app.try_state::<actions::Service>() {
@@ -287,6 +340,7 @@ fn publish(app: &AppHandle) {
             speech.cancel(app);
         }
     }
+    tts::sync_lifecycle(app);
     if let Some(chat) = app.try_state::<chat::ChatService>() {
         let s = snapshot(app);
         if s.settings.companion.privacy || !s.visible || s.suspended || s.paused {
@@ -303,6 +357,45 @@ fn publish(app: &AppHandle) {
     let _ = app.emit_to("companion", "desktop-state", snapshot(app));
     let _ = app.emit_to("dashboard", "desktop-state", snapshot(app));
     let _ = app.emit_to("island", "desktop-state", snapshot(app));
+    updates::sync(app, snapshot(app).settings.companion.auto_update);
+    wake::sync(app);
+    pomodoro::sync(app);
+}
+/// A full-screen app (game, video, presentation) is in front.
+pub(crate) fn fullscreen_app(app: &AppHandle) -> bool {
+    let native = host(app);
+    let runtime = native.desktop.lock().unwrap();
+    runtime.fullscreen && !runtime.fullscreen_override
+}
+/// Restores the Windows taskbar and stops everything Buzu owns: used on exit
+/// and right before an update installer replaces the app.
+pub(crate) fn shutdown_owned(app: &AppHandle) {
+    activity::shutdown(app);
+    #[cfg(windows)]
+    windows_dock::shutdown(app);
+    #[cfg(windows)]
+    if let Some(host) = app.try_state::<Host>() {
+        host.game.stop();
+        windows_game_hud::close();
+    }
+    if let Some(speech) = app.try_state::<speech::Service>() {
+        speech.shutdown();
+    }
+    if let Some(wake) = app.try_state::<wake::Service>() {
+        wake.shutdown();
+    }
+    if let Some(voice) = app.try_state::<tts::Service>() {
+        voice.shutdown();
+    }
+    if let Some(watch) = app.try_state::<notify_watch::Service>() {
+        watch.shutdown();
+    }
+    if let Some(chat) = app.try_state::<chat::ChatService>() {
+        chat.shutdown();
+    }
+    if let Some(media) = app.try_state::<media::Service>() {
+        media.shutdown();
+    }
 }
 fn refresh_cursor(app: &AppHandle) {
     #[cfg(windows)]
@@ -325,7 +418,7 @@ pub(crate) fn eco_active(app: &AppHandle) -> bool {
     state.settings.companion.eco || (state.settings.companion.eco_on_battery && state.on_battery)
 }
 fn report(app: &AppHandle, error: impl std::fmt::Display) {
-    eprintln!("Buzu desktop: {error}");
+    problem_report::error("desktop", &error);
     let _ = app.emit_to("companion", "desktop-error", error.to_string());
     let _ = app.emit_to("dashboard", "desktop-error", error.to_string());
 }
@@ -889,6 +982,7 @@ pub(crate) fn power_changed(app: &AppHandle, suspended: bool) {
         let resumed = state.suspended && !suspended;
         state.suspended = suspended;
         state.on_battery = on_battery();
+        state.battery_percent = battery_percent();
         resumed
     };
     if !suspended {
@@ -901,12 +995,14 @@ pub(crate) fn power_changed(app: &AppHandle, suspended: bool) {
 }
 pub(crate) fn battery_changed(app: &AppHandle) {
     let next = on_battery();
+    let percent = battery_percent();
     let native = host(app);
     let mut state = native.snapshot.lock().unwrap();
-    if state.on_battery == next {
+    if state.on_battery == next && state.battery_percent == percent {
         return;
     }
     state.on_battery = next;
+    state.battery_percent = percent;
     drop(state);
     publish(app);
 }
@@ -951,7 +1047,7 @@ fn set_panel(app: &AppHandle, expanded: bool, focus: bool) -> Result<(), String>
     Ok(())
 }
 pub(crate) fn shortcut_pressed(app: &AppHandle, id: u32) {
-    if speech::shortcut(app, id) {
+    if tts::shortcut(app, id) || speech::shortcut(app, id) {
         return;
     }
     if host(app).shortcut_id.load(Ordering::SeqCst) != id {
@@ -1452,6 +1548,23 @@ fn on_battery() -> bool {
         false
     }
 }
+/// Charge percentage, read only when Windows reports a power-status change.
+fn battery_percent() -> Option<u8> {
+    #[cfg(windows)]
+    {
+        let mut status = windows_sys::Win32::System::Power::SYSTEM_POWER_STATUS::default();
+        let ok =
+            unsafe { windows_sys::Win32::System::Power::GetSystemPowerStatus(&mut status) } != 0;
+        (ok && status.BatteryFlag != 255
+            && status.BatteryFlag & 128 == 0
+            && status.BatteryLifePercent <= 100)
+            .then_some(status.BatteryLifePercent)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
 fn set_peek(app: &AppHandle, peeked: bool) -> Result<(), String> {
     host(app).desktop.lock().unwrap().manual();
     {
@@ -1528,6 +1641,8 @@ async fn desktop_dashboard(window: WebviewWindow, section: Option<String>) -> Re
                     | "taskbar"
                     | "actions"
                     | "computer-tools"
+                    | "welcome"
+                    | "whats-new"
             ) || s
                 .strip_prefix("chat/")
                 .is_some_and(|id| chat::valid_conversation_id(id).is_ok())
@@ -2115,7 +2230,7 @@ fn desktop_surface(
             .expanded_surface_height
             .lock()
             .unwrap()[usize::from(detached)] =
-            height.clamp(placement::PANEL_BASE_HEIGHT, placement::PANEL_HEIGHT);
+            height.clamp(placement::PANEL_MIN_HEIGHT, placement::PANEL_HEIGHT);
     }
     if !state.expanded
         && !state.peeked
@@ -2202,12 +2317,13 @@ async fn desktop_taskbar_replacement(
 }
 
 #[tauri::command]
-fn desktop_startup(window: WebviewWindow, enabled: Option<bool>) -> Result<bool, String> {
+fn desktop_startup(window: WebviewWindow, enabled: Option<bool>) -> Result<Value, String> {
     if window.label() != "dashboard" {
         return Err("Open Buzu Settings to change Windows startup.".into());
     }
     #[cfg(windows)]
-    return windows_startup::configure(enabled);
+    return windows_startup::configure(enabled)
+        .and_then(|status| serde_json::to_value(status).map_err(|error| error.to_string()));
     #[cfg(not(windows))]
     {
         let _ = enabled;
@@ -2225,8 +2341,20 @@ fn main() {
     if std::env::args().any(|arg| arg == speech::worker::FLAG) {
         std::process::exit(speech::worker::main());
     }
+    if std::env::args().any(|arg| arg == wake::worker::FLAG) {
+        std::process::exit(wake::worker::main());
+    }
+    if std::env::args().any(|arg| arg == tts::worker::FLAG) {
+        std::process::exit(tts::worker::main());
+    }
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            // `buzu-desktop.exe --buzu-quit` closes the running copy cleanly
+            // (taskbar restored, workers stopped), e.g. before a test rebuild.
+            if args.iter().any(|arg| arg == QUIT_FLAG) {
+                app.exit(0);
+                return;
+            }
             if let Err(error) = show(app) {
                 report(app, error);
             }
@@ -2243,6 +2371,22 @@ fn main() {
             speech::speech_delete,
             speech::download::speech_download,
             speech::download::speech_download_cancel,
+            wake::wake_settings,
+            wake::wake_state,
+            wake::wake_configure,
+            wake::wake_retry,
+            wake::wake_voice,
+            tts::tts_settings,
+            tts::tts_configure,
+            tts::tts_retry,
+            tts::tts_preview,
+            tts::tts_stop,
+            tts::tts_finished,
+            wake::wake_test,
+            assistant::assistant_confirm,
+            assistant::assistant_cancel,
+            assistant::assistant_undo,
+            assistant::vision::assistant_snip_result,
             chat::chat_settings,
             chat::chat_configure,
             chat::chat_list,
@@ -2255,6 +2399,34 @@ fn main() {
             chat::chat_probe,
             context::context_inbox,
             context::context_settings,
+            profile::profile_get,
+            profile::profile_save,
+            profile::profile_forget,
+            profile::profile_greeting,
+            widgets::widgets_state,
+            widgets::widgets_geocode,
+            widgets::widgets_set_location,
+            widgets::widgets_weather,
+            widgets::widgets_system,
+            widgets::widgets_set_countdown,
+            pomodoro::pomodoro_state,
+            notify_watch::notify_state,
+            notify_watch::notify_configure,
+            notify_watch::notify_request_access,
+            notify_watch::notify_open_settings,
+            pomodoro::pomodoro_control,
+            pomodoro::pomodoro_settings,
+            widgets::widgets_finish_countdown,
+            user_files::settings_backup_save,
+            user_files::settings_backup_open,
+            problem_report::problem_report_preview,
+            problem_report::problem_report_save,
+            problem_report::problem_report_reveal,
+            updates::updates_status,
+            updates::updates_check,
+            updates::updates_install,
+            updates::updates_cancel,
+            updates::updates_open_release,
             context::context_change,
             context::context_clock_preview,
             media::media_state,
@@ -2272,6 +2444,8 @@ fn main() {
             actions::actions_delete,
             actions::actions_discover_tools,
             actions::actions_control,
+            actions::actions_routines,
+            actions::actions_quick,
             computer::computer_state,
             computer::computer_admin_powershell,
             computer::computer_direct_app_launch,
@@ -2335,7 +2509,13 @@ fn main() {
             #[cfg(windows)]
             windows_dock::dock_focus,
             #[cfg(windows)]
+            windows_dock::dock_close_windows,
+            #[cfg(windows)]
             windows_dock::dock_thumbnails,
+            #[cfg(windows)]
+            windows_dock::dock_peek,
+            #[cfg(windows)]
+            windows_dock::dock_raise_for_drop,
             #[cfg(windows)]
             windows_dock::dock_apps,
             #[cfg(windows)]
@@ -2387,19 +2567,55 @@ fn main() {
             windows_dock::dock_close,
         ])
         .setup(|app| {
+            if std::env::args().any(|arg| arg == QUIT_FLAG) {
+                // Nothing was running to close.
+                std::process::exit(0);
+            }
+            if let Ok(dir) = app.path().app_local_data_dir() {
+                problem_report::init(dir.join("logs"));
+            }
+            problem_report::watch_main_thread(app.handle().clone());
             #[cfg(windows)]
             {
                 app.manage(windows_dock::State::default());
                 tauri::async_runtime::spawn_blocking(taskbar_trial::recover_if_orphaned);
+                tauri::async_runtime::spawn_blocking(windows_startup::repair);
             }
+            // A first launch has no settings file yet. Only then do the
+            // assistant and computer-tools files start from the fresh defaults;
+            // an existing install missing them keeps the old, off defaults.
+            FRESH_INSTALL.store(
+                !app.path()
+                    .app_config_dir()?
+                    .join("desktop-phase0.json")
+                    .exists(),
+                Ordering::SeqCst,
+            );
+            // Light services first: the windows may already ask for their state.
+            app.manage(wake::Service::new(app.path().app_config_dir()?));
+            app.manage(tts::Service::new(app.path().app_config_dir()?));
+            tts::start(app.handle());
+            wake::prepare_model_on_launch(app.handle());
             app.manage(speech::Service::new(
                 app.path().app_config_dir()?.join("speech"),
             )?);
+            app.manage(assistant::Service::default());
+            app.manage(pomodoro::Service::new(app.path().app_config_dir()?));
+            app.manage(notify_watch::Service::new(app.path().app_config_dir()?));
             app.manage(chat::ChatService::new(
                 app.path().app_config_dir()?.join("chat"),
             )?);
             app.manage(context::Service::new(
                 app.path().app_config_dir()?.join("context"),
+            )?);
+            app.manage(profile::Service::new(
+                app.path().app_config_dir()?.join("profile.json"),
+            ));
+            app.manage(updates::Service::new(
+                app.path().app_config_dir()?.join("updates.json"),
+            ));
+            app.manage(widgets::Service::new(
+                app.path().app_config_dir()?.join("widgets.json"),
             )?);
             app.manage(actions::Service::new(
                 app.path().app_config_dir()?.join("actions.json"),
@@ -2430,6 +2646,7 @@ fn main() {
                     settings_revision: 0,
                     peeked: false,
                     on_battery: on_battery(),
+                    battery_percent: battery_percent(),
                     desktop: Default::default(),
                     runtime_revision: 0,
                 }),
@@ -2468,7 +2685,7 @@ fn main() {
             )?;
             let chord = snapshot(app.handle()).settings.island.shortcut;
             if let Err(error) = register_shortcut(app.handle(), &chord) {
-                eprintln!("Buzu shortcut: {error}");
+                problem_report::warn("shortcut", &error);
             }
             speech::register(app.handle());
             place(app.handle()).map_err(std::io::Error::other)?;
@@ -2503,7 +2720,15 @@ fn main() {
             context::sync_lifecycle(app.handle(), &snapshot(app.handle()));
             media::sync_lifecycle(app.handle(), &snapshot(app.handle()));
             context::start(app.handle().clone());
+            pomodoro::start(app.handle().clone());
+            notify_watch::sync(app.handle());
+            updates::sync(
+                app.handle(),
+                snapshot(app.handle()).settings.companion.auto_update,
+            );
+            updates::start(app.handle().clone());
             computer::start_catalog(app.handle().clone());
+            wake::sync(app.handle());
             Ok(())
         })
         .on_menu_event(|app, event| menu_action(app, event.id().as_ref()))
@@ -2534,23 +2759,8 @@ fn main() {
         .expect("Buzu desktop failed to start")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
-                activity::shutdown(app);
-                #[cfg(windows)]
-                windows_dock::shutdown(app);
-                #[cfg(windows)]
-                if let Some(host) = app.try_state::<Host>() {
-                    host.game.stop();
-                    windows_game_hud::close();
-                }
-                if let Some(speech) = app.try_state::<speech::Service>() {
-                    speech.shutdown();
-                }
-                if let Some(chat) = app.try_state::<chat::ChatService>() {
-                    chat.shutdown();
-                }
-                if let Some(media) = app.try_state::<media::Service>() {
-                    media.shutdown();
-                }
+                shutdown_owned(app);
+                problem_report::clean_exit();
             }
         });
 }
@@ -2582,7 +2792,7 @@ mod tests {
         .validated();
         assert_eq!(value.width, 220);
         assert_eq!(value.fps, json!(30));
-        assert_eq!(value.outfit, "business");
+        assert_eq!(value.outfit, "explorer");
         assert_eq!(value.dashboard_theme, "glass");
     }
     #[test]

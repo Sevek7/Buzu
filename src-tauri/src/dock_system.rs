@@ -35,7 +35,7 @@ use windows_sys::Win32::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
     },
     UI::{
-        Input::KeyboardAndMouse::{VK_A, VK_CONTROL, VK_LWIN, VK_N, VK_V},
+        Input::KeyboardAndMouse::{VK_A, VK_CONTROL, VK_LWIN, VK_N, VK_V, VK_X},
         WindowsAndMessaging::IsWindowVisible,
     },
 };
@@ -123,6 +123,8 @@ pub(crate) enum SystemFlyout {
     SoundSettings,
     LocationSettings,
     Calendar,
+    /// The Windows Start button's right-click menu (Win + X).
+    PowerUser,
 }
 
 #[tauri::command]
@@ -146,6 +148,7 @@ pub(crate) fn dock_system_flyout(
                 .ok_or_else(|| "Windows couldn't open location settings".into());
         }
         SystemFlyout::Calendar => &[VK_LWIN, VK_N],
+        SystemFlyout::PowerUser => &[VK_LWIN, VK_X],
     };
     crate::windows_tools::press_keys(keys)
 }
@@ -236,6 +239,43 @@ async fn with_audio<T: Send + 'static>(
 }
 
 static MASTER_VOLUME: Mutex<()> = Mutex::new(());
+
+/// Voice device control (blocking): changes the default output's volume with
+/// `level` (current percent → new percent) and/or its mute state. Setting a
+/// level above zero also unmutes. Returns the new percent and mute state.
+pub(crate) fn voice_volume(
+    level: Option<&dyn Fn(u8) -> u8>,
+    mute: Option<bool>,
+) -> Result<(u8, bool), String> {
+    let _apartment = crate::start_apps::Apartment::enter().ok_or("Windows audio is unavailable")?;
+    let devices: IMMDeviceEnumerator =
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER) }
+            .map_err(|_| "Windows audio is unavailable")?;
+    let _volume_update = MASTER_VOLUME.lock().unwrap();
+    let volume = endpoint_volume(&default_output(&devices)?)?;
+    let read = || -> Result<u8, String> {
+        unsafe { volume.GetMasterVolumeLevelScalar() }
+            .map(percent)
+            .map_err(|_| "Windows couldn't read the volume".into())
+    };
+    let mut mute = mute;
+    if let Some(level) = level {
+        let target = level(read()?).min(100);
+        unsafe { volume.SetMasterVolumeLevelScalar(f32::from(target) / 100.0, null()) }
+            .map_err(|_| "Windows couldn't change the sound output volume")?;
+        if target > 0 && mute.is_none() {
+            mute = Some(false);
+        }
+    }
+    if let Some(mute) = mute {
+        unsafe { volume.SetMute(mute, null()) }
+            .map_err(|_| "Windows couldn't change the mute state")?;
+    }
+    let muted = unsafe { volume.GetMute() }
+        .map_err(|_| "Windows couldn't read the mute state")?
+        .as_bool();
+    Ok((read()?, muted))
+}
 
 fn endpoint_volume(device: &IMMDevice) -> Result<IAudioEndpointVolume, String> {
     unsafe { device.Activate(CLSCTX_INPROC_SERVER, None) }

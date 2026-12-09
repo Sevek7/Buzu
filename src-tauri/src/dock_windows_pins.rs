@@ -11,8 +11,8 @@ use windows::{
         Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT,
         System::Com::CoTaskMemFree,
         UI::Shell::{
-            FOLDERID_UserPinned, PropertiesSystem::IPropertyStore, SHGetNameFromIDList, SIGDN,
-            SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_NORMALDISPLAY,
+            FOLDERID_UserPinned, FOLDERID_Windows, PropertiesSystem::IPropertyStore,
+            SHGetNameFromIDList, SIGDN, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_NORMALDISPLAY,
         },
     },
 };
@@ -42,6 +42,20 @@ pub(super) struct Shortcut {
 }
 
 impl Shortcut {
+    pub fn shell_executable(&self) -> Option<PathBuf> {
+        // The built-in File Explorer pin targets a Shell item rather than an executable.
+        if self.direct
+            && self.executable.is_none()
+            && self
+                .app_id
+                .as_deref()
+                .is_some_and(|id| id.eq_ignore_ascii_case("Microsoft.Windows.Explorer"))
+        {
+            return Some(start_apps::known_folder(&FOLDERID_Windows)?.join("explorer.exe"));
+        }
+        None
+    }
+
     pub fn is_divider(&self) -> bool {
         self.direct
             && self

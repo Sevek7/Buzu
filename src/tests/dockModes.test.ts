@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultModeApps, modeApps, visibleModeGroups, windowsPinGroups } from '../desktop/dockModes';
+import { railWithinLimit, defaultModeApps, modeApps, visibleModeGroups, windowsPinGroups } from '../desktop/dockModes';
 import { dockGroups, parseDockPreferences, type DockApp, type DockWindow } from '../desktop/dockPreferences';
 
 const [reader, browser, studio, steam, game] = ['a', 'b', 'c', 'd', 'e'].map(key => `exe:${key.repeat(64)}`);
@@ -93,5 +93,19 @@ describe('manual taskbar modes', () => {
     expect(projected[0].windows).toEqual([blender]);
     expect(project(windows).map(group => group.key)).toEqual([game, 'window:temporary', steam, reader]);
     expect(allowed).toEqual(new Set([steam, game, reader]));
+  });
+});
+
+describe('rail space', () => {
+  const item = (key: string, open = false) => ({ key, windows: open ? [{}] : [] });
+  it('keeps open apps on the rail when pins fill it (Everyday with many pins)', () => {
+    const pins = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'].map(key => item(key));
+    const rail = [...pins, item('chrome-work', true), item('whatsapp', true)];
+    expect(railWithinLimit(rail, 6).map(entry => entry.key)).toEqual(['p1', 'p2', 'p3', 'p4', 'chrome-work', 'whatsapp']);
+  });
+  it('always shows the window in front, then other open apps, keeping order', () => {
+    const rail = [item('a'), item('b', true), item('c'), item('d', true), item('e', true)];
+    expect(railWithinLimit(rail, 2, entry => entry.key === 'e').map(entry => entry.key)).toEqual(['b', 'e']);
+    expect(railWithinLimit(rail, 9).map(entry => entry.key)).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 });

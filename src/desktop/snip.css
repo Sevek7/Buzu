@@ -1,0 +1,9 @@
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;user-select:none;font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+body.draw{cursor:crosshair;background:rgba(14,8,28,.28)}
+body.flash{pointer-events:none}
+.snip-hint{position:fixed;top:24px;left:50%;transform:translateX(-50%);padding:8px 16px;border-radius:999px;background:rgba(28,18,48,.9);color:#f6efff;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.35);border:1px solid rgba(214,180,255,.35)}
+.snip-area{position:fixed;border:2px solid #f2c45a;border-radius:6px;box-shadow:0 0 0 9999px rgba(14,8,28,.22),0 0 18px rgba(242,196,90,.55);background:rgba(255,255,255,.04)}
+body.flash .snip-hint{display:none}
+.flash-frame{position:fixed;inset:0;border:3px solid #f2c45a;border-radius:8px;box-shadow:inset 0 0 28px rgba(242,196,90,.6);animation:flash .65s ease-out forwards}
+@keyframes flash{0%{opacity:0;background:rgba(255,255,255,.35)}20%{opacity:1}100%{opacity:0;background:transparent}}
+@media (prefers-reduced-motion:reduce){.flash-frame{animation:none;opacity:.8}}

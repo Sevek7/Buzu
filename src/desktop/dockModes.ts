@@ -139,3 +139,21 @@ export function windowsPinGroups(groups: DockGroup[], apps: DockApp[], ordered: 
   });
   return [...pinned, ...visible.filter(group => !allowed.has(group.key))];
 }
+
+/**
+ * Picks what fits on the rail. Apps with open windows come first, then idle
+ * shortcuts, so a running app is never pushed into "More" by pins. The window
+ * in front always gets a slot. Original order is kept among the chosen items.
+ */
+export function railWithinLimit<T extends { key: string; windows: readonly unknown[] }>(
+  items: readonly T[], limit: number, isForeground: (item: T) => boolean = () => false,
+): T[] {
+  if (items.length <= limit) return [...items];
+  const slots = Math.max(0, limit);
+  const chosen = new Set<T>();
+  const front = items.find(isForeground);
+  if (front && slots) chosen.add(front);
+  for (const item of items) if (chosen.size < slots && item.windows.length) chosen.add(item);
+  for (const item of items) if (chosen.size < slots) chosen.add(item);
+  return items.filter(item => chosen.has(item));
+}

@@ -19,6 +19,7 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tokio::sync::watch;
 const VOICE_SHORTCUT: &str = "Ctrl+`";
+const DICTATION_SHORTCUT: &str = "Ctrl+Alt+D";
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -37,6 +38,10 @@ pub struct Config {
     pub shortcut: String,
     pub shortcut_enabled: bool,
     pub shortcut_mode: ShortcutMode,
+    /// Dictation into any app (opt-in): its own shortcut types the transcript
+    /// into the window in front.
+    pub dictation_enabled: bool,
+    pub dictation_shortcut: String,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -48,6 +53,8 @@ impl Default for Config {
             shortcut: VOICE_SHORTCUT.into(),
             shortcut_enabled: true,
             shortcut_mode: ShortcutMode::Toggle,
+            dictation_enabled: false,
+            dictation_shortcut: DICTATION_SHORTCUT.into(),
         }
     }
 }
@@ -70,6 +77,16 @@ impl Config {
         }
         if crate::island::parse_shortcut(&self.shortcut).is_none() {
             return Err("Use Ctrl, Alt or Win with a supported key".into());
+        }
+        let dictation = crate::island::parse_shortcut(&self.dictation_shortcut);
+        if dictation.is_none() {
+            return Err("Use Ctrl, Alt or Win with a supported key for dictation".into());
+        }
+        if self.dictation_enabled
+            && self.shortcut_enabled
+            && dictation == crate::island::parse_shortcut(&self.shortcut)
+        {
+            return Err("Choose a dictation shortcut different from the voice shortcut".into());
         }
         Ok(())
     }
@@ -95,6 +112,10 @@ pub struct Status {
     pub error: String,
     pub hotkey_mode: Option<ShortcutMode>,
     pub send_requested: bool,
+    /// Started by "Hey Buzu": the request ends at the end of speech.
+    pub wake: bool,
+    /// Dictation: the text is typed into the app in front, not sent to chat.
+    pub dictation: bool,
 }
 impl Default for Status {
     fn default() -> Self {
@@ -106,6 +127,8 @@ impl Default for Status {
             error: String::new(),
             hotkey_mode: None,
             send_requested: false,
+            wake: false,
+            dictation: false,
         }
     }
 }
@@ -142,6 +165,8 @@ pub struct Service {
     pub download: Mutex<Option<watch::Sender<bool>>>,
     pub download_progress: Mutex<Option<Value>>,
     key: Mutex<Option<(u32, String)>>,
+    dictation_key: Mutex<Option<(u32, String)>>,
+    dictation_target: Mutex<Option<crate::dictation::Target>>,
 }
 impl Service {
     pub fn new(root: PathBuf) -> Result<Self, String> {
@@ -178,6 +203,8 @@ impl Service {
             download: Mutex::new(None),
             download_progress: Mutex::new(None),
             key: Mutex::new(None),
+            dictation_key: Mutex::new(None),
+            dictation_target: Mutex::new(None),
             client: reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::custom(|a| {
                     if a.previous().len() >= 5 || a.url().scheme() != "https" {
@@ -195,6 +222,28 @@ impl Service {
     }
     pub fn busy(&self) -> bool {
         self.active.lock().unwrap().is_some()
+    }
+    /// Recording, transcribing, or holding a finished request for the chat.
+    pub(crate) fn holding(&self) -> bool {
+        if self.busy() {
+            return true;
+        }
+        let state = self.status.lock().unwrap();
+        state.phase == "ready" && state.send_requested
+    }
+    /// A request can be recorded and transcribed (model and VAD downloaded).
+    pub(crate) fn command_ready(&self) -> bool {
+        if self.config_error.lock().unwrap().is_some() || self.download.lock().unwrap().is_some() {
+            return false;
+        }
+        let c = self.config.lock().unwrap().clone();
+        catalog::file(&c.model, &c.quant).is_ok_and(|f| {
+            download::valid(&self.models.join(&f.filename), f)
+                && download::valid(&self.models.join(&catalog::vad().filename), catalog::vad())
+        })
+    }
+    pub(crate) fn device(&self) -> Option<String> {
+        self.config.lock().unwrap().device.clone()
     }
     pub(crate) fn awaiting_hotkey_transcript(&self, id: u64) -> bool {
         let state = self.status.lock().unwrap();
@@ -217,6 +266,7 @@ impl Service {
         let state = self.status.lock().unwrap().clone();
         let _ = app.emit_to("companion", "speech-state", &state);
         let _ = app.emit_to("island", "speech-state", state);
+        crate::wake::sync(app);
     }
     pub fn cancel(&self, app: &AppHandle) {
         let _gate = self.gate.lock().unwrap();
@@ -228,6 +278,7 @@ impl Service {
         drop(active);
         *state = Status::default();
         drop(state);
+        self.dictation_target.lock().unwrap().take();
         self.emit(app);
     }
     pub fn shutdown(&self) {
@@ -240,7 +291,13 @@ impl Service {
         let config = self.config.lock().unwrap().clone();
         json!({"config":config,"revision":self.revision.load(Ordering::SeqCst),"error":*self.config_error.lock().unwrap(),"busy":self.busy(),"downloading":self.download.lock().unwrap().is_some(),"downloadProgress":*self.download_progress.lock().unwrap(),"benchmarkSource":catalog::benchmark_source(),"vadBytes":if download::valid(&self.models.join(&catalog::vad().filename),catalog::vad()){catalog::vad().size}else{0},"shortcutAvailable":self.key.lock().unwrap().is_some(),"attribution":include_str!("../../../licenses/Speech-THIRD-PARTY-NOTICES.md"),"engine":"transcribe.cpp 0.4.2 · CPU","vadReady":download::valid(&self.models.join(&catalog::vad().filename),catalog::vad()),"models":catalog::all().iter().filter(|m|m.role=="asr").map(|m|json!({"id":m.id,"name":m.name,"description":m.description,"family":m.family,"languages":m.languages,"license":m.license,"repository":m.repository,"curated":m.curated,"quant":m.quant,"benchmarks":m.benchmarks,"capabilities":m.capabilities,"files":m.files.iter().map(|(q,f)|(q,json!({"size":f.size,"installed":download::valid(&self.models.join(&f.filename),f)}))).collect::<std::collections::BTreeMap<_,_>>()})).collect::<Vec<_>>()})
     }
-    fn start(&self, app: &AppHandle, hotkey_mode: Option<ShortcutMode>) -> Result<u64, String> {
+    fn start(
+        &self,
+        app: &AppHandle,
+        hotkey_mode: Option<ShortcutMode>,
+        wake: bool,
+        dictation: bool,
+    ) -> Result<u64, String> {
         let _gate = self.gate.lock().unwrap();
         self.idle()?;
         allowed(app)?;
@@ -288,6 +345,8 @@ impl Service {
             pcm: None,
             model_id: c.model,
             quant: c.quant,
+            auto_stop: wake || dictation,
+            skip_ms: if wake { worker::WAKE_SKIP_MS } else { 0 },
         };
         let bytes = serde_json::to_vec(&input).map_err(|_| "Cannot prepare voice input")?;
         let pipe = owned
@@ -308,6 +367,8 @@ impl Service {
             error: String::new(),
             hotkey_mode,
             send_requested: false,
+            wake,
+            dictation,
         };
         *self.active.lock().unwrap() = Some(Active {
             id,
@@ -336,10 +397,29 @@ impl Service {
                 let Ok(event) = serde_json::from_str::<worker::Event>(raw.trim()) else {
                     continue;
                 };
+                // Levels only feed the island's bar: no status change or wake sync.
+                if let worker::Event::Level { rms } = event {
+                    if handle.try_state::<Service>().is_some_and(|s| {
+                        s.active
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .is_some_and(|a| a.id == id)
+                    }) && rms.is_finite()
+                    {
+                        let _ = handle.emit_to("companion", "speech-level", rms);
+                        let _ = handle.emit_to("island", "speech-level", rms);
+                    }
+                    continue;
+                }
                 let terminal = matches!(
                     event,
-                    worker::Event::Ready { .. } | worker::Event::Error { .. }
+                    worker::Event::Ready { .. }
+                        | worker::Event::Error { .. }
+                        | worker::Event::Silent
                 );
+                let mut confirmed = None;
+                let mut dictated = None;
                 if let Some(s) = handle.try_state::<Service>() {
                     let _gate = s.gate.lock().unwrap();
                     if s.active.lock().unwrap().as_ref().is_none_or(|a| a.id != id) {
@@ -351,7 +431,28 @@ impl Service {
                             state.phase = "recording".into();
                             state.seconds = seconds.min(worker::MAX_SECONDS as u32);
                         }
-                        worker::Event::Processing => state.phase = "processing".into(),
+                        worker::Event::Processing => {
+                            state.phase = "processing".into();
+                            // "Hey Buzu" ends at the end of speech: that is its send gesture.
+                            if state.wake && !state.send_requested {
+                                state.send_requested = true;
+                                confirmed = Some(state.id);
+                            }
+                        }
+                        worker::Event::Silent => {
+                            // "I didn't catch that" in the island, then it collapses.
+                            if state.wake {
+                                let _ = handle.emit_to("companion", "speech-silent", ());
+                                let _ = handle.emit_to("island", "speech-silent", ());
+                            }
+                            *state = Status::default()
+                        }
+                        worker::Event::Level { .. } => {}
+                        worker::Event::Ready { text } if state.dictation => {
+                            // Typed straight into the app; never kept or shown for chat.
+                            *state = Status::default();
+                            dictated = Some(text);
+                        }
                         worker::Event::Ready { text } => {
                             state.phase = "ready".into();
                             state.text = text;
@@ -366,6 +467,13 @@ impl Service {
                         s.active.lock().unwrap().take();
                     }
                     s.emit(&handle);
+                    if let Some(id) = confirmed {
+                        crate::chat::prepare_confirmed_voice(&handle, id);
+                    }
+                    if let Some(text) = dictated {
+                        let target = s.dictation_target.lock().unwrap().take();
+                        type_dictation(&handle, target, &text);
+                    }
                     if terminal {
                         return;
                     }
@@ -441,6 +549,20 @@ impl Service {
         }
         Ok(())
     }
+}
+/// "Hey Buzu" was heard: record the request without taking focus from the
+/// app the user is working in. The island shows it as the compact Listening
+/// pill (an open panel switches to Voice). Press the voice shortcut to finish
+/// early, or cancel from the island.
+pub(crate) fn start_from_wake(app: &AppHandle) -> Result<u64, String> {
+    let s = app.state::<Service>();
+    allowed(app)?;
+    // A new request interrupts Buzu, and his voice gets ready for the answer.
+    crate::tts::stop(app);
+    crate::tts::prepare(app, false);
+    let id = s.start(app, Some(ShortcutMode::Toggle), true, false)?;
+    crate::assistant::begin(app);
+    Ok(id)
 }
 fn allowed(app: &AppHandle) -> Result<(), String> {
     let s = crate::snapshot(app);
@@ -518,9 +640,11 @@ pub fn speech_devices(window: WebviewWindow) -> Result<Value, String> {
 #[tauri::command]
 pub fn speech_start(window: WebviewWindow) -> Result<(), String> {
     access(&window, true)?;
+    crate::tts::stop(window.app_handle());
+    crate::tts::prepare(window.app_handle(), false);
     window
         .state::<Service>()
-        .start(window.app_handle(), None)
+        .start(window.app_handle(), None, false, false)
         .map(|_| ())
 }
 #[tauri::command]
@@ -546,7 +670,9 @@ pub fn speech_take_hotkey(window: WebviewWindow, id: u64) -> Result<Option<Strin
     let mut state = s.status.lock().unwrap();
     let text = state.take_hotkey_text(id);
     drop(state);
-    if text.is_some() {
+    if let Some(text) = &text {
+        crate::assistant::arm(app, text);
+        crate::tts::arm(app, text);
         s.emit(app);
     }
     Ok(text)
@@ -607,6 +733,33 @@ fn set_hotkey(app: &AppHandle, c: &Config) -> Result<(), String> {
         } else if let Some((old, _)) = key.take() {
             crate::windows_lifecycle::unregister_shortcut(&window, old);
         }
+        drop(key);
+        let mut dictation = s.dictation_key.lock().unwrap();
+        if c.dictation_enabled {
+            if crate::island::parse_shortcut(&c.dictation_shortcut)
+                == crate::island::parse_shortcut(&crate::snapshot(app).settings.island.shortcut)
+            {
+                return Err("Choose a dictation shortcut different from Open island".into());
+            }
+            if dictation
+                .as_ref()
+                .is_some_and(|(_, chord)| chord == &c.dictation_shortcut)
+            {
+                return Ok(());
+            }
+            let next = if dictation.as_ref().is_some_and(|(id, _)| *id == 7) {
+                8
+            } else {
+                7
+            };
+            crate::windows_lifecycle::register_shortcut(&window, next, &c.dictation_shortcut)?;
+            if let Some((old, _)) = dictation.take() {
+                crate::windows_lifecycle::unregister_shortcut(&window, old);
+            }
+            *dictation = Some((next, c.dictation_shortcut.clone()));
+        } else if let Some((old, _)) = dictation.take() {
+            crate::windows_lifecycle::unregister_shortcut(&window, old);
+        }
         Ok(())
     }
     #[cfg(not(windows))]
@@ -618,25 +771,40 @@ fn set_hotkey(app: &AppHandle, c: &Config) -> Result<(), String> {
 pub fn register(app: &AppHandle) {
     if let Some(s) = app.try_state::<Service>() {
         let c = s.config.lock().unwrap().clone();
-        if c.shortcut_enabled {
+        if c.shortcut_enabled || c.dictation_enabled {
             if let Err(error) = set_hotkey(app, &c) {
-                eprintln!("Buzu voice shortcut: {error}");
+                crate::problem_report::warn("voice", format!("voice shortcut: {error}"));
             }
         }
     }
 }
 pub fn conflicts(app: &AppHandle, chord: &str) -> bool {
     app.try_state::<Service>().is_some_and(|s| {
-        let registered = s.key.lock().unwrap();
-        registered.as_ref().is_some_and(|(_, saved)| {
-            crate::island::parse_shortcut(chord) == crate::island::parse_shortcut(saved)
-        })
+        let same = |slot: &Mutex<Option<(u32, String)>>| {
+            slot.lock().unwrap().as_ref().is_some_and(|(_, saved)| {
+                crate::island::parse_shortcut(chord) == crate::island::parse_shortcut(saved)
+            })
+        };
+        same(&s.key) || same(&s.dictation_key)
     })
 }
 pub fn shortcut(app: &AppHandle, id: u32) -> bool {
     let Some(s) = app.try_state::<Service>() else {
         return false;
     };
+    if s.dictation_key
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|(key, _)| *key == id)
+    {
+        if !crate::host(app).entrance.active() {
+            if let Err(error) = dictate(app, &s) {
+                crate::report(app, error);
+            }
+        }
+        return true;
+    }
     if s.key
         .lock()
         .unwrap()
@@ -671,9 +839,13 @@ pub fn shortcut(app: &AppHandle, id: u32) -> bool {
                 crate::show(app)?;
             }
             allowed(app)?;
+            // One look at the screen before the island takes focus.
+            crate::assistant::wait(crate::assistant::begin(app));
             crate::set_panel(app, true, true)?;
             let _ = app.emit("desktop-tab", "mic");
-            let recording = s.start(app, Some(config.shortcut_mode))?;
+            crate::tts::stop(app);
+            crate::tts::prepare(app, false);
+            let recording = s.start(app, Some(config.shortcut_mode), false, false)?;
             #[cfg(windows)]
             if config.shortcut_mode == ShortcutMode::Hold {
                 watch_release(app.clone(), recording, &config.shortcut);
@@ -687,6 +859,49 @@ pub fn shortcut(app: &AppHandle, id: u32) -> bool {
         crate::report(app, e);
     }
     true
+}
+
+/// The dictation shortcut: start listening for the app in front, or finish
+/// early when pressed again.
+fn dictate(app: &AppHandle, s: &Service) -> Result<(), String> {
+    if !s.config.lock().unwrap().dictation_enabled {
+        return Ok(());
+    }
+    let state = s.status.lock().unwrap().clone();
+    if state.dictation && matches!(state.phase.as_str(), "starting" | "recording") {
+        return s.stop(app, Some(state.id));
+    }
+    if s.busy() {
+        return Err("Buzu is already listening. Finish or cancel that first".into());
+    }
+    allowed(app)?;
+    let deny = app.state::<crate::wake::Service>().config();
+    let target = crate::dictation::target(|process, title| deny.denies(process, title))?;
+    *s.dictation_target.lock().unwrap() = Some(target);
+    crate::tts::stop(app);
+    if let Err(error) = s.start(app, None, false, true) {
+        s.dictation_target.lock().unwrap().take();
+        return Err(error);
+    }
+    Ok(())
+}
+fn type_dictation(app: &AppHandle, target: Option<crate::dictation::Target>, text: &str) {
+    let units = crate::dictation::prepare(text);
+    let Some(target) = target.filter(|_| !units.is_empty()) else {
+        return;
+    };
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let current = crate::snapshot(&handle);
+        let result = if current.settings.companion.privacy || current.paused || current.suspended {
+            Err("Dictation was cancelled".to_string())
+        } else {
+            crate::dictation::type_into(&target, &units)
+        };
+        if let Err(error) = result {
+            crate::report(&handle, format!("Dictation: {error}."));
+        }
+    });
 }
 
 #[cfg(windows)]
@@ -762,6 +977,25 @@ mod tests {
         assert!(state.take_hotkey_text(6).is_none());
         assert_eq!(state.take_hotkey_text(7).as_deref(), Some("Voice request"));
         assert!(state.take_hotkey_text(7).is_none());
+    }
+    #[test]
+    fn dictation_is_off_by_default_and_needs_its_own_shortcut() {
+        let config = Config::default();
+        assert!(!config.dictation_enabled);
+        assert_eq!(config.dictation_shortcut, DICTATION_SHORTCUT);
+        let old = read_config(br#"{"model":"whisper-small","quant":"Q8_0","language":"auto","shortcut":"Ctrl+`","shortcutEnabled":true,"shortcutMode":"toggle"}"#).unwrap();
+        assert!(!old.dictation_enabled);
+        let clash = Config {
+            dictation_enabled: true,
+            dictation_shortcut: "Ctrl+`".into(),
+            ..Config::default()
+        };
+        assert!(clash.validate().is_err());
+        let bad = Config {
+            dictation_shortcut: "D".into(),
+            ..Config::default()
+        };
+        assert!(bad.validate().is_err());
     }
     #[test]
     fn validates_model_language_and_bounded_shortcut() {

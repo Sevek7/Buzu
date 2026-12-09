@@ -8,6 +8,8 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     ptr::{null, null_mut},
+    thread,
+    time::Duration,
 };
 use tauri::{Manager, WebviewWindow};
 use windows::{
@@ -28,10 +30,17 @@ use windows::{
 };
 use windows_sys::{
     w,
-    Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, FindWindowW, GetShellWindow, GetWindowThreadProcessId,
+    Win32::{
+        Foundation::HWND as RawHwnd,
+        UI::WindowsAndMessaging::{
+            FindWindowExW, FindWindowW, GetShellWindow, GetWindowThreadProcessId, IsWindowVisible,
+        },
     },
 };
+
+const TASKBAR: *const u16 = w!("Shell_TrayWnd");
+const OVERFLOW: *const u16 = w!("TopLevelWindowForOverflowXamlIsland");
+const TRAY_UNAVAILABLE: &str = "Windows couldn't read the system tray";
 
 #[derive(Serialize)]
 pub(crate) struct TrayItem {
@@ -74,57 +83,118 @@ fn card_id(element: &IUIAutomationElement, pid: u32) -> Option<String> {
     }
 }
 
-fn tray_items() -> Result<Vec<(TrayItem, IUIAutomationElement)>, String> {
-    let unavailable = "Windows couldn't read the system tray";
+fn tray_automation() -> Result<(IUIAutomation2, u32), String> {
     let ui: IUIAutomation2 =
         unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }
-            .map_err(|_| unavailable)?;
+            .map_err(|_| TRAY_UNAVAILABLE)?;
     unsafe {
-        ui.SetConnectionTimeout(350).map_err(|_| unavailable)?;
-        ui.SetTransactionTimeout(350).map_err(|_| unavailable)?;
-        ui.SetAutoSetFocus(false).map_err(|_| unavailable)?;
+        ui.SetConnectionTimeout(350).map_err(|_| TRAY_UNAVAILABLE)?;
+        ui.SetTransactionTimeout(350)
+            .map_err(|_| TRAY_UNAVAILABLE)?;
+        ui.SetAutoSetFocus(false).map_err(|_| TRAY_UNAVAILABLE)?;
     }
     let mut shell = 0;
     unsafe {
         GetWindowThreadProcessId(GetShellWindow(), &mut shell);
     }
     if shell == 0 {
-        return Err(unavailable.into());
+        return Err(TRAY_UNAVAILABLE.into());
     }
+    Ok((ui, shell))
+}
+
+fn shell_window(class: *const u16, shell: u32) -> Option<RawHwnd> {
+    let hwnd = unsafe { FindWindowW(class, null()) };
+    let mut pid = 0;
+    (!hwnd.is_null() && unsafe { GetWindowThreadProcessId(hwnd, &mut pid) } != 0 && pid == shell)
+        .then_some(hwnd)
+}
+
+fn tray_bridge(ui: &IUIAutomation2, root: RawHwnd) -> windows::core::Result<IUIAutomationElement> {
+    unsafe {
+        let bridge = FindWindowExW(
+            root,
+            null_mut(),
+            w!("Windows.UI.Composition.DesktopWindowContentBridge"),
+            null(),
+        );
+        ui.ElementFromHandle(HWND(if bridge.is_null() { root } else { bridge }))
+    }
+}
+
+fn open_hidden_icons(ui: &IUIAutomation2, shell: u32) -> Result<(), String> {
+    let showing =
+        || shell_window(OVERFLOW, shell).is_some_and(|hwnd| unsafe { IsWindowVisible(hwnd) != 0 });
+    if showing() {
+        return Ok(());
+    }
+
+    let unavailable = "Windows couldn't open its hidden icons";
+    let root = shell_window(TASKBAR, shell).ok_or(unavailable)?;
+    let chevron = unsafe {
+        let bridge = tray_bridge(ui, root).map_err(|_| unavailable)?;
+        let button_id = ui
+            .CreatePropertyCondition(UIA_AutomationIdPropertyId, &VARIANT::from("SystemTrayIcon"))
+            .map_err(|_| unavailable)?;
+        let walker = ui.RawViewWalker().map_err(|_| unavailable)?;
+        let buttons = bridge
+            .FindAll(TreeScope_Descendants, &button_id)
+            .map_err(|_| unavailable)?;
+        (0..buttons.Length().unwrap_or_default().min(24))
+            .filter_map(|index| buttons.GetElement(index).ok())
+            .find(|button| {
+                if !button
+                    .CurrentClassName()
+                    .is_ok_and(|class| class == "SystemTray.NormalButton")
+                {
+                    return false;
+                }
+                // Explorer exposes this language-independent glyph only in the raw UIA tree.
+                let mut child = walker.GetFirstChildElement(button);
+                for _ in 0..8 {
+                    let Ok(element) = child else { break };
+                    if element.CurrentName().is_ok_and(|name| name == "\u{e971}") {
+                        return true;
+                    }
+                    child = walker.GetNextSiblingElement(&element);
+                }
+                false
+            })
+    }
+    .ok_or("Windows didn't expose a hidden icons button")?;
+    unsafe {
+        chevron
+            .GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+            .and_then(|action| action.Invoke())
+    }
+    .map_err(|_| unavailable)?;
+    for _ in 0..15 {
+        if showing() {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
+    Err(unavailable.into())
+}
+
+fn tray_items(
+    ui: &IUIAutomation2,
+    shell: u32,
+) -> Result<Vec<(TrayItem, IUIAutomationElement)>, String> {
     let buttons = unsafe {
         ui.CreatePropertyCondition(UIA_AutomationIdPropertyId, &VARIANT::from("NotifyItemIcon"))
     }
-    .map_err(|_| unavailable)?;
+    .map_err(|_| TRAY_UNAVAILABLE)?;
     let mut items = Vec::new();
     let mut seen = HashSet::new();
     let mut available = false;
-    for class in [
-        w!("Shell_TrayWnd"),
-        w!("TopLevelWindowForOverflowXamlIsland"),
-    ] {
-        // The XAML bridge exposes its children even while Buzu's replacement hides the taskbar.
-        let root = unsafe { FindWindowW(class, null()) };
-        let mut pid = 0;
-        if root.is_null()
-            || unsafe { GetWindowThreadProcessId(root, &mut pid) } == 0
-            || pid != shell
-        {
+    for class in [TASKBAR, OVERFLOW] {
+        let Some(root) = shell_window(class, shell) else {
             continue;
-        }
-        let bridge = unsafe {
-            FindWindowExW(
-                root,
-                null_mut(),
-                w!("Windows.UI.Composition.DesktopWindowContentBridge"),
-                null(),
-            )
         };
-        if bridge.is_null() {
-            continue;
-        }
+        // The XAML bridge exposes its children even while Buzu's replacement hides the taskbar.
         let elements = unsafe {
-            ui.ElementFromHandle(HWND(bridge))
-                .and_then(|root| root.FindAll(TreeScope_Descendants, &buttons))
+            tray_bridge(ui, root).and_then(|root| root.FindAll(TreeScope_Descendants, &buttons))
         };
         let Ok(elements) = elements else { continue };
         available = true;
@@ -132,7 +202,7 @@ fn tray_items() -> Result<Vec<(TrayItem, IUIAutomationElement)>, String> {
             let Ok(element) = (unsafe { elements.GetElement(index) }) else {
                 continue;
             };
-            let Some(id) = card_id(&element, pid) else {
+            let Some(id) = card_id(&element, shell) else {
                 continue;
             };
             let Ok(name) = (unsafe { element.CurrentName() }) else {
@@ -161,7 +231,7 @@ fn tray_items() -> Result<Vec<(TrayItem, IUIAutomationElement)>, String> {
         }
     }
     if !available {
-        return Err(unavailable.into());
+        return Err(TRAY_UNAVAILABLE.into());
     }
     Ok(items)
 }
@@ -178,13 +248,20 @@ pub(crate) async fn dock_tray(
     window: WebviewWindow,
     select: Option<String>,
     action: Option<TrayAction>,
+    open_hidden: Option<bool>,
 ) -> Result<Vec<TrayItem>, String> {
     tray_panel(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _apartment =
             crate::start_apps::Apartment::enter().ok_or("Windows tray is unavailable")?;
         tray_panel(&window)?;
-        let items = tray_items()?;
+        let (ui, shell) = tray_automation()?;
+        if open_hidden == Some(true) && select.is_none() {
+            tray_panel(&window)?;
+            open_hidden_icons(&ui, shell)?;
+            return Ok(Vec::new());
+        }
+        let items = tray_items(&ui, shell)?;
         if let Some(id) = select {
             let (_, element) = items
                 .iter()

@@ -147,7 +147,7 @@ pub(crate) fn watch(
                 .and_then(|view| view.add_WebMessageReceived(&callback, &mut 0))
         };
         if let Err(error) = registration {
-            eprintln!("Buzu dock file listener: {error}");
+            crate::problem_report::warn("taskbar", format!("file listener: {error}"));
         }
     })
 }

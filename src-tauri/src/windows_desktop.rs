@@ -216,9 +216,7 @@ fn update_dock(app: &AppHandle, hwnd: HWND) {
         return;
     }
     crate::windows_dock::observe_foreground(app, hwnd);
-    if state.settings.taskbar.smart_hide {
-        crate::windows_dock::refresh(app);
-    }
+    crate::windows_dock::refresh(app);
 }
 
 pub fn context(app: &AppHandle, foreground: Foreground, from_event: bool) {

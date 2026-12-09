@@ -57,9 +57,9 @@ use windows_sys::{
                 SetWindowPos, ShowWindow, ShowWindowAsync, WindowFromPoint, GA_ROOTOWNER,
                 GWL_EXSTYLE, GW_ENABLEDPOPUP, GW_OWNER, MA_ACTIVATE, MA_NOACTIVATE, SWP_NOACTIVATE,
                 SWP_NOZORDER, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNOACTIVATE, WA_INACTIVE,
-                WM_ACTIVATE, WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_MOUSEACTIVATE,
-                WM_NCDESTROY, WM_QUERYENDSESSION, WM_SHOWWINDOW, WM_TIMER, WS_EX_APPWINDOW,
-                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+                WM_ACTIVATE, WM_APP, WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY,
+                WM_MOUSEACTIVATE, WM_NCDESTROY, WM_QUERYENDSESSION, WM_SHOWWINDOW, WM_TIMER,
+                WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
             },
         },
     },
@@ -139,7 +139,6 @@ struct Surface {
     sound_details: AtomicBool,
     volume_feedback: Mutex<Option<VolumeFeedback>>,
     thumbnails: Mutex<BTreeMap<String, Thumbnail>>,
-    fullscreen: AtomicBool,
     queued: AtomicBool,
     published_presentation: Mutex<Option<Presentation>>,
     drop_revision: AtomicU32,
@@ -147,6 +146,9 @@ struct Surface {
     rail: Mutex<Option<(TaskbarEdge, Slot)>>,
     edge_reveal: Mutex<Option<EdgeReveal>>,
     smart_concealed: AtomicBool,
+    /// Monitor scale of the last placement, in thousandths. A DPI change keeps
+    /// the CSS size, so the WebView may not measure its hit areas again.
+    scale: AtomicU32,
 }
 
 impl Surface {
@@ -163,7 +165,6 @@ impl Surface {
             sound_details: AtomicBool::default(),
             volume_feedback: Mutex::default(),
             thumbnails: Mutex::default(),
-            fullscreen: AtomicBool::default(),
             queued: AtomicBool::default(),
             published_presentation: Mutex::default(),
             drop_revision: AtomicU32::default(),
@@ -171,6 +172,7 @@ impl Surface {
             rail: Mutex::default(),
             edge_reveal: Mutex::default(),
             smart_concealed: AtomicBool::default(),
+            scale: AtomicU32::default(),
         }
     }
 
@@ -370,6 +372,9 @@ async fn create_surface(app: &AppHandle, surface: Arc<Surface>) -> Result<(), St
         let view = surface.clone();
         let result = on_main(&window, move |window| {
             crate::windows_lifecycle::frameless(window)?;
+            if let Ok(hwnd) = window.hwnd() {
+                crate::dock_peek::exclude(hwnd.0 as HWND);
+            }
             install(window, view.clone())?;
             if view.primary() {
                 refresh_observer(window.app_handle());
@@ -498,7 +503,7 @@ pub(crate) fn refresh(app: &AppHandle) {
     }
 }
 
-fn emit_docks<P: Serialize + Clone>(app: &AppHandle, event: &str, payload: P) {
+pub(crate) fn emit_docks<P: Serialize + Clone>(app: &AppHandle, event: &str, payload: P) {
     for surface in app.state::<State>().surfaces() {
         let _ = app.emit_to(surface.label.as_str(), event, payload.clone());
     }
@@ -698,7 +703,7 @@ unsafe extern "system" fn procedure(
             return 0;
         }
         APPBAR_MESSAGE if wparam == ABN_FULLSCREENAPP as usize => {
-            surface.fullscreen.store(lparam != 0, Ordering::SeqCst);
+            // Recheck the foreground even if layout removes this AppBar reservation.
             queue(surface, hwnd);
             return 0;
         }
@@ -713,7 +718,7 @@ unsafe extern "system" fn procedure(
                     if replacement_active(app) {
                         restore_windows_taskbar(app);
                     }
-                    eprintln!("Buzu taskbar: {error}");
+                    crate::problem_report::warn("taskbar", &error);
                 }
             }
             return 0;
@@ -837,6 +842,7 @@ fn release(app: &AppHandle, hwnd: HWND, surface: &Arc<Surface>) {
 }
 
 pub(crate) fn shutdown(app: &AppHandle) {
+    crate::dock_peek::end();
     dock_genie::clear();
     if let Some(state) = app.try_state::<State>() {
         state.replacement.lock().unwrap().take();
@@ -960,6 +966,34 @@ fn reveal_area(
 }
 
 #[cfg(test)]
+mod viewport_tests {
+    use super::*;
+
+    #[test]
+    fn stale_hit_areas_are_refused() {
+        // 992×69 CSS pixels measured at 125% on a 1240×86 window.
+        let current = Viewport {
+            width: 1240,
+            height: 86,
+        };
+        assert!(current.matches(1240, 86));
+        assert!(current.matches(1239, 87));
+        // Measured at 100% before the window moved to the 125% screen.
+        let old_scale = Viewport {
+            width: 992,
+            height: 69,
+        };
+        assert!(!old_scale.matches(1240, 86));
+        // Measured before the window grew to its final width.
+        let early = Viewport {
+            width: 190,
+            height: 86,
+        };
+        assert!(!early.matches(1240, 86));
+    }
+}
+
+#[cfg(test)]
 mod smart_hide_tests {
     use super::*;
 
@@ -1056,28 +1090,11 @@ fn layout(window: &WebviewWindow, surface: &Surface) -> Result<(), String> {
     let fullscreen = crate::host(app).desktop.lock().unwrap().fullscreen;
     let taskbar = &snapshot.settings.taskbar;
     let floats = taskbar.float_over_windows || taskbar.smart_hide;
-    if floats {
-        surface.fullscreen.store(false, Ordering::SeqCst);
-    }
     let ready = surface.ready.load(Ordering::SeqCst);
-    let hide = !ready
-        || snapshot.suspended
-        || snapshot.settings.companion.privacy
-        || snapshot.desktop.game_mode
-        || fullscreen
-        || surface.fullscreen.load(Ordering::SeqCst);
-    if hide || !taskbar.genie_minimize || snapshot.settings.companion.reduced_motion {
-        dock_genie::clear();
-    }
-    if hide {
-        if unsafe { IsWindowVisible(hwnd) } != 0 {
-            surface.drop_revision.fetch_add(1, Ordering::SeqCst);
-            let _ = window.emit_to(window.label(), "dock-file-drag", FileDrag::Clear);
-        }
-        surface.dropped_file.lock().unwrap().take();
-        surface.thumbnails.lock().unwrap().clear();
-    }
-    if ready && hide && surface.primary() && replacement_active(app) {
+    let blocked = snapshot.suspended || snapshot.settings.companion.privacy;
+    // Games and fullscreen windows only suspend the rail. The recovery worker
+    // keeps Windows' taskbars concealed until replacement actually ends.
+    if ready && blocked && surface.primary() && replacement_active(app) {
         stop_replacement(app, hwnd);
         refresh(app);
     }
@@ -1126,6 +1143,21 @@ fn layout(window: &WebviewWindow, surface: &Surface) -> Result<(), String> {
         width: display.width,
         height: display.height,
     };
+    let mut hide = !ready || blocked || snapshot.desktop.game_mode || fullscreen;
+    let active = (!hide).then(foreground_bounds).flatten();
+    hide |=
+        active.is_some_and(|(bounds, framed_maximized)| !framed_maximized && bounds.covers(area));
+    if hide || !taskbar.genie_minimize || snapshot.settings.companion.reduced_motion {
+        dock_genie::clear();
+    }
+    if hide {
+        if unsafe { IsWindowVisible(hwnd) } != 0 {
+            surface.drop_revision.fetch_add(1, Ordering::SeqCst);
+            let _ = window.emit_to(window.label(), "dock-file-drag", FileDrag::Clear);
+        }
+        surface.dropped_file.lock().unwrap().take();
+        surface.thumbnails.lock().unwrap().clear();
+    }
     let percent = taskbar.scale;
     let factor = f64::from(percent) / 100.0;
     let thickness = BAR * factor;
@@ -1232,6 +1264,8 @@ fn layout(window: &WebviewWindow, surface: &Surface) -> Result<(), String> {
     };
     let size = PhysicalSize::new(width, height);
     let position = PhysicalPosition::new(x, y);
+    let scale_key = (scale * 1000.0).round() as u32;
+    let rescaled = surface.scale.swap(scale_key, Ordering::SeqCst) != scale_key;
     let resized = window.inner_size().ok() != Some(size);
     if (resized || window.outer_position().ok() != Some(position))
         && unsafe {
@@ -1250,7 +1284,7 @@ fn layout(window: &WebviewWindow, surface: &Surface) -> Result<(), String> {
     }
     // Keep the measured side regions across unrelated placement refreshes.
     // A resize or edge change gives the WebView room to measure its new layout.
-    if resized || moved || !ready {
+    if resized || rescaled || moved || !ready {
         crate::windows_lifecycle::surface_region(
             window,
             f64::from(width) / scale,
@@ -1258,34 +1292,30 @@ fn layout(window: &WebviewWindow, surface: &Surface) -> Result<(), String> {
             19.,
         )?;
     }
-    let active = (taskbar.smart_hide && !hide)
-        .then(foreground_bounds)
-        .flatten();
-    let fullscreen_here =
-        active.is_some_and(|(bounds, framed_maximized)| !framed_maximized && bounds.covers(area));
-    let smart_reveal = active.filter(|_| !fullscreen_here).and_then(|(bounds, _)| {
-        let mut rail = Rect {
-            x,
-            y,
-            w: width,
-            h: height,
-        };
-        if let Some((edge, slot)) = *surface.rail.lock().unwrap() {
-            if edge == taskbar.edge && slot.inside(width as i32, height as i32) {
-                let slot = slot.rect();
-                rail = Rect {
-                    x: x + slot.left,
-                    y: y + slot.top,
-                    w: (slot.right - slot.left) as u32,
-                    h: (slot.bottom - slot.top) as u32,
-                };
+    let smart_reveal = active
+        .filter(|_| taskbar.smart_hide && !hide)
+        .and_then(|(bounds, _)| {
+            let mut rail = Rect {
+                x,
+                y,
+                w: width,
+                h: height,
+            };
+            if let Some((edge, slot)) = *surface.rail.lock().unwrap() {
+                if edge == taskbar.edge && slot.inside(width as i32, height as i32) {
+                    let slot = slot.rect();
+                    rail = Rect {
+                        x: x + slot.left,
+                        y: y + slot.top,
+                        w: (slot.right - slot.left) as u32,
+                        h: (slot.bottom - slot.top) as u32,
+                    };
+                }
             }
-        }
-        (bounds.overlap(rail) > 0)
-            .then(|| reveal_area(rail, area, edges, taskbar.edge, pixels(7.0) as i32))
-    });
-    let smart_concealed =
-        (update_edge_reveal(app, hwnd, surface, smart_reveal) && !expanded) || fullscreen_here;
+            (bounds.overlap(rail) > 0)
+                .then(|| reveal_area(rail, area, edges, taskbar.edge, pixels(7.0) as i32))
+        });
+    let smart_concealed = update_edge_reveal(app, hwnd, surface, smart_reveal) && !expanded;
     let was_concealed = surface
         .smart_concealed
         .swap(smart_concealed, Ordering::SeqCst);
@@ -1295,7 +1325,7 @@ fn layout(window: &WebviewWindow, surface: &Surface) -> Result<(), String> {
         surface.dropped_file.lock().unwrap().take();
         surface.thumbnails.lock().unwrap().clear();
     }
-    if snapshot.suspended || snapshot.settings.companion.privacy {
+    if blocked {
         if let Ok(mut trial) = state.trial.try_lock() {
             trial.take();
         }
@@ -1331,8 +1361,7 @@ fn layout(window: &WebviewWindow, surface: &Surface) -> Result<(), String> {
             }
         } else if shown
             && !was_concealed
-            && (fullscreen_here
-                || snapshot.settings.companion.reduced_motion
+            && (snapshot.settings.companion.reduced_motion
                 || SetTimer(hwnd, SMART_HIDE_TIMER, SMART_HIDE_FADE_MS, None) == 0)
         {
             ShowWindow(hwnd, SW_HIDE);
@@ -1570,6 +1599,8 @@ pub(crate) struct WindowItem {
     registered_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     executable_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    process_key: Option<String>,
     title: String,
     app: String,
     active: bool,
@@ -1617,11 +1648,15 @@ pub(crate) async fn dock_windows(window: WebviewWindow) -> Result<Vec<WindowItem
                     .as_deref()
                     .filter(|id| start_apps::is_packaged_id(id));
                 let raw_key = window.path.as_deref().map(executable_key);
+                let process = process_app_id(window.pid).as_deref().map(package_key);
                 let app_key = packaged
                     .map(package_key)
-                    .or_else(|| process_app_id(window.pid).as_deref().map(package_key))
+                    .or_else(|| process.clone())
                     .or_else(|| raw_key.clone())
                     .unwrap_or_else(|| format!("window:{id}"));
+                // A packaged app can label one window with a secondary ID,
+                // such as Teams' work account; its process keeps the app's ID.
+                let process_key = process.filter(|key| key != &app_key);
                 let registered_key = declared
                     .as_deref()
                     .filter(|_| packaged.is_none())
@@ -1656,6 +1691,7 @@ pub(crate) async fn dock_windows(window: WebviewWindow) -> Result<Vec<WindowItem
                     app_key,
                     registered_key,
                     executable_key,
+                    process_key,
                     title: window.title,
                     app: window.executable,
                 }
@@ -1666,6 +1702,42 @@ pub(crate) async fn dock_windows(window: WebviewWindow) -> Result<Vec<WindowItem
     })
     .await
     .map_err(|_| "Windows could not list its open windows")?
+}
+
+/// Peeks at one open window while the pointer rests on its preview; `None` ends it.
+#[tauri::command]
+pub(crate) async fn dock_peek(window: WebviewWindow, id: Option<String>) -> Result<(), String> {
+    registered_surface(&window)?;
+    on_main(&window, move |w| {
+        let Some(id) = id else {
+            crate::dock_peek::end();
+            return Ok(());
+        };
+        allowed(w)?;
+        let target = visible_windows()
+            .into_iter()
+            .find(|row| token(row) == id)
+            .ok_or("That window has closed.")?;
+        let dock = w.hwnd().map_err(|e| e.to_string())?.0 as HWND;
+        crate::dock_peek::start(target.handle, dock)
+    })
+    .await
+}
+
+/// Brings an open window up while a file is dragged over its taskbar icon.
+#[tauri::command]
+pub(crate) async fn dock_raise_for_drop(window: WebviewWindow, id: String) -> Result<(), String> {
+    allowed(&window)?;
+    on_main(&window, move |w| {
+        allowed(w)?;
+        let target = visible_windows()
+            .into_iter()
+            .find(|row| token(row) == id)
+            .ok_or("That window has closed.")?;
+        crate::dock_peek::raise_for_drop(target.handle);
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1679,6 +1751,7 @@ pub(crate) async fn dock_focus(
     let active_id = id.clone();
     let animation = on_main(&window, move |w| {
         allowed(w)?;
+        crate::dock_peek::end();
         dock_genie::cancel();
         let target = visible_windows()
             .into_iter()
@@ -1773,6 +1846,46 @@ pub(crate) async fn dock_focus(
         result
     })
     .await
+}
+
+#[tauri::command]
+pub(crate) async fn dock_close_windows(
+    window: WebviewWindow,
+    ids: Vec<String>,
+) -> Result<(), String> {
+    allowed(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let selected: HashSet<_> = ids.iter().map(String::as_str).collect();
+        let targets = visible_windows();
+        allowed(&window)?;
+        let mut blocked = 0;
+        for target in targets.iter().filter(|target| selected.contains(token(target).as_str())) {
+            if is_windows_permission_window(target) {
+                blocked += 1;
+                continue;
+            }
+            let mut pid = 0;
+            unsafe {
+                GetWindowThreadProcessId(target.handle, &mut pid);
+                if pid != target.pid {
+                    continue;
+                }
+                // Let the app handle close normally, including any save prompts.
+                if IsWindowEnabled(target.handle) == 0
+                    || PostMessageW(target.handle, WM_CLOSE, 0, 0) == 0
+                {
+                    blocked += 1;
+                }
+            }
+        }
+        match blocked {
+            0 => Ok(()),
+            1 => Err("Windows couldn't close one window. Check for an open dialog or close it from the app.".into()),
+            _ => Err(format!("Windows couldn't close {blocked} windows. Check for open dialogs or close them from the app.")),
+        }
+    })
+    .await
+    .map_err(|_| "Windows couldn't request that the windows close")?
 }
 
 fn active_in_dock(app: &AppHandle, target: HWND, dock: HWND, id: &str) -> bool {
@@ -2028,6 +2141,8 @@ pub(crate) struct AppItem {
     pub(crate) key: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     registered_keys: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shell_executable_key: Option<String>,
 }
 
 pub(crate) fn app_catalog(app: &AppHandle) -> Vec<AppItem> {
@@ -2084,6 +2199,10 @@ fn catalog_items(entries: &[Entry]) -> Vec<AppItem> {
                 .iter()
                 .map(|id| package_key(id))
                 .collect(),
+            shell_executable_key: match &entry.target {
+                Target::Shortcut(link) => link.shell_executable().as_deref().map(executable_key),
+                _ => None,
+            },
         })
         .collect()
 }
@@ -2429,6 +2548,7 @@ pub(crate) async fn dock_panel(
     on_main(&window, move |w| {
         w.set_focusable(expanded).map_err(|e| e.to_string())?;
         if !expanded {
+            crate::dock_peek::end();
             surface.thumbnails.lock().unwrap().clear();
         }
         let changed = surface.panel.swap(expanded, Ordering::SeqCst) != expanded;
@@ -2596,6 +2716,23 @@ pub(crate) async fn dock_rail_apps(window: WebviewWindow, count: u32) -> Result<
     .await
 }
 
+/// The page's size in physical pixels when it measured its hit areas.
+#[derive(Clone, Copy, serde::Deserialize)]
+pub(crate) struct Viewport {
+    width: i32,
+    height: i32,
+}
+
+impl Viewport {
+    /// Rounding CSS pixels to device pixels can differ by a pixel or two.
+    fn matches(self, width: i32, height: i32) -> bool {
+        (self.width - width).abs() <= 2 && (self.height - height).abs() <= 2
+    }
+}
+
+/// Applies the page's measured hit areas. Returns false when they were measured
+/// for another window size or scale, so the page measures again instead of
+/// leaving the bar clipped to a stale shape.
 #[tauri::command]
 pub(crate) async fn dock_side_regions(
     window: WebviewWindow,
@@ -2603,23 +2740,27 @@ pub(crate) async fn dock_side_regions(
     areas: Vec<Slot>,
     rail: Option<Slot>,
     anchor: Option<AnchoredPanel>,
-) -> Result<(), String> {
+    viewport: Viewport,
+) -> Result<bool, String> {
     let surface = registered_surface(&window)?;
     if areas.len() > 3 || (areas.is_empty() && rail.is_none()) {
-        return Ok(());
+        return Ok(true);
     }
     on_main(&window, move |w| {
         allowed(w)?;
         let taskbar = crate::snapshot(w.app_handle()).settings.taskbar;
         let current_anchor = *surface.anchored_panel.lock().unwrap();
         if edge != taskbar.edge || anchor != current_anchor {
-            return Ok(());
+            return Ok(true);
         }
         let hwnd = w.hwnd().map_err(|e| e.to_string())?.0 as HWND;
         let mut client = RECT::default();
         unsafe {
             if GetClientRect(hwnd, &mut client) == 0 {
-                return Ok(());
+                return Ok(true);
+            }
+            if !viewport.matches(client.right, client.bottom) {
+                return Ok(false);
             }
             if taskbar.smart_hide {
                 if let Some(rail) = rail.filter(|slot| slot.inside(client.right, client.bottom)) {
@@ -2634,7 +2775,7 @@ pub(crate) async fn dock_side_regions(
                 && !surface.panel.load(Ordering::SeqCst)
                 && surface.rail_apps.load(Ordering::SeqCst) == 0
             {
-                return Ok(());
+                return Ok(true);
             }
             let mut merged: HRGN = std::ptr::null_mut();
             for area in areas {
@@ -2665,14 +2806,14 @@ pub(crate) async fn dock_side_regions(
                 }
             }
             if merged.is_null() {
-                return Ok(());
+                return Ok(true);
             }
             if SetWindowRgn(hwnd, merged, 1) == 0 {
                 DeleteObject(merged);
                 return Err("Windows could not apply the dock hit area".into());
             }
         }
-        Ok(())
+        Ok(true)
     })
     .await
 }
@@ -2739,11 +2880,6 @@ pub(crate) async fn dock_reserve(window: WebviewWindow, enabled: bool) -> Result
     let surface = registered_surface(&window)?;
     on_main(&window, move |w| {
         let state = w.app_handle().state::<State>();
-        if !enabled {
-            for view in state.surfaces() {
-                view.fullscreen.store(false, Ordering::SeqCst);
-            }
-        }
         state.reserve.store(enabled, Ordering::SeqCst);
         if let Err(error) = layout(w, &surface) {
             state.reserve.store(false, Ordering::SeqCst);

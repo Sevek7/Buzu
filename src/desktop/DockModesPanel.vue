@@ -25,7 +25,7 @@ const emit = defineEmits<{
   select: [DockMode]; toggleApp: [string]; reset: []; timer: []; allApps: [];
   selectSet: [string]; saveSet: [DockWorkingSet]; removeSet: [string];
   activity: []; undoAutomatic: [];
-  importWindowsPins: [];
+  importWindowsPins: []; setupEveryday: [];
 }>();
 const choices = Object.keys(dockModes) as DockMode[];
 const editing = ref(false);
@@ -146,6 +146,10 @@ async function removeSet() {
         </button>
       </div>
       <p v-if="windowsPinsNotice" class="status" role="status">{{ windowsPinsNotice }}</p>
+      <div class="working-set-heading">
+        <span class="status-inline">Everyday: copy your Windows pins or start empty</span>
+        <button type="button" class="action" @click="emit('setupEveryday')">Set up Everyday…</button>
+      </div>
     </div>
     <template v-else>
       <div v-if="draft" class="working-set-fields">

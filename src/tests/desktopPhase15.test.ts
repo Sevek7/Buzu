@@ -15,7 +15,7 @@ describe('portable preference backup',()=>{
   for(const key of ['monitor','offsetX','offsetY','shortcut','DISPLAY2','secret'])expect(text).not.toContain(key);
  });
  it.each([
-  '{','[]','null',JSON.stringify({format:'buzu-settings',version:2,values:{muted:true}}),
+  '{','[]','null',JSON.stringify({format:'buzu-settings',version:99,values:{muted:true}}),
   JSON.stringify({format:'buzu-settings',version:1,values:{'api.key':'secret'}}),
   JSON.stringify({format:'buzu-settings',version:1,values:{'island.volume':-1}}),
   JSON.stringify({format:'buzu-settings',version:1,values:{dashboardTheme:'unknown'}}),
@@ -24,7 +24,7 @@ describe('portable preference backup',()=>{
   JSON.stringify({format:'buzu-settings',version:1,values:{'companion.colors':{ninja:'url(secret)'}}}),
   JSON.stringify({format:'buzu-settings',version:1,values:{'companion.colors':{bare:'#000000'}}}),
   JSON.stringify({format:'buzu-settings',version:1,values:{}}),
-  ' '.repeat(65537)
+  ' '.repeat(524289)
  ])('rejects invalid packages before any state change',text=>{const s=desktopDefaults();const before=JSON.stringify(s);expect(()=>importSettings(text)).toThrow();expect(JSON.stringify(s)).toBe(before);});
  it('shows only actual changes in the import preview',()=>{
   const s=desktopDefaults().settings;expect(changedSettings(s,{outfit:'ninja',muted:false,'island.volume':30})).toEqual([['outfit','ninja'],['island.volume',30]]);

@@ -6,6 +6,7 @@ defineProps<{ step: Step; review?: boolean }>();
 <template>
   <strong dir="auto">{{stepLabel(step)}}</strong>
   <p v-if="step.kind==='focus'||step.kind==='reminder'" class="action-step-description"><span dir="auto">{{step.title}}</span> · {{step.minutes}} min</p>
+  <p v-else-if="step.kind==='openWebsite'" class="action-step-description"><code>{{step.url}}</code></p>
   <p v-else-if="step.kind==='openApp'&&review" class="action-step-description"><code>{{step.app.path}}</code></p>
   <template v-else-if="step.kind==='tool'">
     <p class="action-step-description"><span dir="auto">{{step.binding.source}}</span> · <code>{{step.binding.name}}</code></p>

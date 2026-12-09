@@ -9,6 +9,6 @@ Object.assign(paths,{
   taskbar:'M3 9h18v8H3zM7 13h.01M12 13h.01m5 0h.01',
   studio:'m8 5-5 3 2 5 3-1v9h8v-9l3 1 2-5-5-3a4 4 0 0 1-8 0Z',
 });
-Object.assign(paths,{bell:'M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4',peek:'M4 5v14m15-7H8m4-4-4 4 4 4',hide:'M3 12s3.2-6 9-6c5.8 0 9 6 9 6s-3.2 6-9 6c-5.8 0-9-6-9-6Zm12 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',dashboard:'M4 5h16v14H4ZM4 9h16m-11 0v10'});
+Object.assign(paths,{bell:'M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4',peek:'M4 5v14m15-7H8m4-4-4 4 4 4',hide:'M3 12s3.2-6 9-6c5.8 0 9 6 9 6s-3.2 6-9 6c-5.8 0-9-6-9-6Zm12 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',dashboard:'M4 5h16v14H4ZM4 9h16m-11 0v10',stop:'M7 7h10v10H7z',more:'M5 13h.01M12 13h.01M19 13h.01'});
 </script>
 <template><svg :viewBox="name==='settings'?'0 0 24 24':'0 0 24 26'" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="name==='shield'?'M12 3 3 7v6c0 6 9 10 9 10s9-4 9-10V7L12 3Z':name==='search'?'M16 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-2 4 6 6':name==='link'?'m9 9 3-3a5 5 0 0 1 7 7l-3 3m-1-1-3 3a5 5 0 0 1-7-7l3-3m0 6 8-8':paths[name]??paths.home"/></svg></template>

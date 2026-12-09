@@ -4,8 +4,11 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import DockAppIcon from './DockAppIcon.vue';
+import DockCloseButton from './DockCloseButton.vue';
 import DockModeIcon from './DockModeIcon.vue';
 import DockModesPanel from './DockModesPanel.vue';
+import DockSetupPanel from './DockSetupPanel.vue';
+import { dragHoverAction, dragRaiseDelay, peekDelay, peekSwitchGrace } from './dockDragHover';
 import DockSoundPanel from './DockSoundPanel.vue';
 import DockTrayPanel from './DockTrayPanel.vue';
 import DockRecentFiles from './DockRecentFiles.vue';
@@ -17,24 +20,24 @@ import { useMediaState } from './mediaState';
 import type { DockQuickChange, TaskbarBehavior, TaskbarEdge } from './desktopState';
 import {
   dividerPosition, dockFolderNameLimit, dockGroups, dockRailItems, dockStorageKey, groupPinnedApp, matchDockWindows,
-  isFolder, readDockPreferences, splitWindowsPins, updateDockPreferences,
+  isFolder, readDockPreferences, splitWindowsPins, updateDockPreferences, everydaySetup,
   type DockApp, type DockDivider, type DockFolderTile, type DockGroup, type DockRailItem, type DockWindow,
 } from './dockPreferences';
 import {
   dockContext, dockSuggestions, isDockAppKey, siteSuggestion, suggestionContexts, workContexts,
   type DockContext, type DockSite, type DockSuggestion, type DockSuggestionPreferences, type WorkContext,
 } from './dockSuggestions';
-import { activityModeHold, defaultModeApps, dockModes, focusMinutes, maxModeApps, maxWorkingSets, mayApplyActivityMode, modeApps, visibleModeGroups, windowsPinGroups, windowsPinsSetName,
+import { activityModeHold, railWithinLimit, defaultModeApps, dockModes, focusMinutes, maxModeApps, maxWorkingSets, mayApplyActivityMode, modeApps, visibleModeGroups, windowsPinGroups, windowsPinsSetName,
   type DockMode, type DockWorkingSet } from './dockModes';
 import type { ActivityAdvice, ActivitySuggestion, ScheduledBlock } from './activity';
 
 type SystemAnchor = 'sound' | 'wifi' | 'tray';
-type Surface = 'apps' | 'windows' | 'group' | 'folder' | 'divider' | 'settings' | 'tools' | SystemAnchor | 'system-error' | 'file-error' | 'suggestions' | 'modes';
+type Surface = 'apps' | 'windows' | 'group' | 'folder' | 'divider' | 'settings' | 'tools' | SystemAnchor | 'system-error' | 'file-error' | 'suggestions' | 'modes' | 'setup';
 const anchorFor = (surface: Surface | null): SystemAnchor | null => surface === 'sound' || surface === 'wifi' || surface === 'tray' ? surface : null;
 type NativeSlot = { x: number; y: number; width: number; height: number };
 type FileDrag = { kind: 'clear' } | { kind: 'unsupported'; x: number; y: number }
   | { kind: 'drop'; id: number; x: number; y: number; extension: string };
-type SystemFlyout = 'quickSettings' | 'soundOutput' | 'soundSettings' | 'locationSettings' | 'calendar';
+type SystemFlyout = 'quickSettings' | 'soundOutput' | 'soundSettings' | 'locationSettings' | 'calendar' | 'powerUser';
 interface SystemStatus {
   network: 'wifi' | 'ethernet' | 'disconnected' | 'unavailable';
   batteryPercent: number | null;
@@ -47,7 +50,6 @@ type IconRequest = ({ kind: 'window'; id: string } | { kind: 'app'; id: number }
 
 const windowRows = ref<DockWindow[]>([]);
 const apps = ref<DockApp[]>([]);
-const windows = computed(() => matchDockWindows(windowRows.value, apps.value));
 const preferences = ref(readDockPreferences());
 const surface = ref<Surface | null>(null);
 const selectedGroup = ref('');
@@ -63,6 +65,8 @@ const showPinsOnly = ref(false);
 const showWindowsPinsOnly = ref(false);
 const importingWindowsPins = ref(false);
 const windowsPinsNotice = ref('');
+const setupBusy = ref<'' | 'windows' | 'fresh'>('');
+const setupNotice = ref('');
 const filter = ref('');
 const search = ref<HTMLInputElement>();
 const error = ref('');
@@ -142,10 +146,24 @@ let magnificationTimer = 0;
 let pinGesture: { id: number; source: string; pointX: number; pointY: number; owner: HTMLElement } | undefined;
 let suppressPinClick = false;
 let fileDragDepth = 0;
+let dragHoverKey: string | undefined;
+let dragHoverTimer = 0;
+let dragOpenedPreview = false;
+let peekTimer = 0;
+const peekTarget = ref<string | null>(null);
 let offeredExtension: string | undefined;
 let fileOfferRevision = 0;
 let regionFrame = 0;
 let regionKey = '';
+let regionRetries = 0;
+// A move to a screen with another scale keeps the CSS size, so no resize event fires.
+let scaleQuery: MediaQueryList | null = null;
+const scaleChanged = () => {
+  scaleQuery?.removeEventListener('change', scaleChanged);
+  scaleQuery = closed ? null : matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+  scaleQuery?.addEventListener('change', scaleChanged);
+  if (!closed) resize();
+};
 let previewFrame = 0;
 let previewPending = false;
 let previewReading = false;
@@ -166,11 +184,25 @@ let hovered = false;
 let unlisten: UnlistenFn | undefined;
 let unlistenControls: UnlistenFn | undefined;
 let unlistenList: UnlistenFn | undefined;
+let unlistenMode: UnlistenFn | undefined;
 let unlistenReplacement: UnlistenFn | undefined;
 let unlistenPresentation: UnlistenFn | undefined;
 let unlistenFileDrag: UnlistenFn | undefined;
 let unlistenOutsidePointer: UnlistenFn | undefined;
 let unlistenActivity: UnlistenFn | undefined;
+// "Hey Buzu" was heard: the star gives one short flash, like a tap on the shoulder.
+let unlistenWake: UnlistenFn | undefined;
+let wakeFlashTimer = 0;
+const wakeHeard = ref(false);
+function flashWakeHeard() {
+  window.clearTimeout(wakeFlashTimer);
+  wakeHeard.value = false;
+  void nextTick(() => {
+    if (closed) return;
+    wakeHeard.value = true;
+    wakeFlashTimer = window.setTimeout(() => { wakeHeard.value = false; }, 900);
+  });
+}
 const activitySuggestion = shallowRef<ActivitySuggestion | null>(null);
 const scheduledBlock = shallowRef<ScheduledBlock | null>(null);
 let advicePending = false;
@@ -181,13 +213,15 @@ let surfaceRevision = 0;
 let finishPanelExit: (() => void) | undefined;
 let tiles: { el: HTMLElement; center: number; influence: number }[] = [];
 
-const groups = computed(() => dockGroups(windows.value, apps.value, preferences.value.pins));
 const mode = computed(() => preferences.value.modes.active);
 const activeSet = computed(() => preferences.value.modes.sets.find(set => set.id === preferences.value.modes.activeSet));
 const windowsPinsSet = computed(() => preferences.value.modes.sets.find(set => set.source === 'windows-taskbar'));
 const activeWindowsPins = computed(() => activeSet.value?.source === 'windows-taskbar' ? activeSet.value : undefined);
-const modeCatalog = computed(() => modeApps(apps.value, windows.value));
 const modeSelection = computed(() => mode.value === 'everyday' ? undefined : preferences.value.modes.apps[mode.value]);
+const windows = computed(() => matchDockWindows(windowRows.value, apps.value,
+  activeSet.value?.apps ?? modeSelection.value ?? preferences.value.pins));
+const groups = computed(() => dockGroups(windows.value, apps.value, preferences.value.pins));
+const modeCatalog = computed(() => modeApps(apps.value, windows.value));
 const modeAllowed = computed(() => {
   if (activeSet.value) return new Set(activeSet.value.apps);
   return mode.value === 'everyday' ? null : new Set(modeSelection.value ?? defaultModeApps(mode.value, modeCatalog.value));
@@ -273,6 +307,7 @@ const currentGroup = computed(() => {
 const groupTargets = computed(() => railItems.value.filter(item => item.pinned
   && (isFolder(item) ? !item.folder.members.includes(selectedGroup.value) : item.key !== selectedGroup.value)));
 const groupOptions = ref(false);
+const closingWindows = ref(false);
 const railKeys = computed(() => modeRail.value.map(item => item.key));
 const modeDividers = computed(() => preferences.value.dividers.filter(
   divider => !divider.setId || divider.setId === activeSet.value?.id,
@@ -319,6 +354,7 @@ const panelTitle = computed(() => {
     case 'system-error': return 'Windows controls';
     case 'suggestions': return 'Suggestions';
     case 'modes': return 'Taskbar modes';
+    case 'setup': return 'Set up your taskbar';
     default: return 'Open windows';
   }
 });
@@ -342,11 +378,7 @@ const recent = computed(() => {
     return railLock.value.groups.map(group => latest.get(group.key) ?? { ...group, windows: [] });
   }
   const limit = railLimit.value - (extraGroups.value ? 1 : 0);
-  const leading = modeRail.value.slice(0, limit);
-  const active = modeRail.value.find(group => group.windows.some(row => row.id === railForeground.value));
-  if (!active || leading.includes(active)) return leading;
-  const lastUnpinned = leading.map(group => group.pinned).lastIndexOf(false);
-  return lastUnpinned < 0 ? leading : leading.map((group, index) => index === lastUnpinned ? active : group);
+  return railWithinLimit(modeRail.value, limit, group => group.windows.some(row => row.id === railForeground.value));
 });
 type RailEntry = { key: string; divider: DockDivider; group?: never } | { key: string; group: DockRailItem; divider?: never };
 const railEntries = computed(() => {
@@ -369,7 +401,7 @@ const railEntries = computed(() => {
   });
 });
 const overflowHasWindows = computed(() => {
-  if (!extraGroups.value || !keepModeWindows.value) return false;
+  if (!extraGroups.value) return false;
   const shown = new Set(recent.value.map(group => group.key));
   return modeRail.value.some(group => group.windows.length && !shown.has(group.key));
 });
@@ -551,6 +583,7 @@ async function changeSurface(next: Surface | null, activate = true) {
     hoverPreview = false;
   }
   switching.value = true;
+  endPeek();
   const revision = ++surfaceRevision;
   loading.value = false;
   error.value = '';
@@ -689,6 +722,7 @@ function cancelHoverPreview() {
 
 function leaveDock() {
   pointerInDock.value = false;
+  endPeek();
   cancelHoverPreview();
   if (!draggingPin.value) pinGesture = undefined;
   if (!hoverPreview) return;
@@ -786,7 +820,16 @@ function queueSideRegions() {
     const key = JSON.stringify([position, visibleAreas, measuredRail, anchor]);
     if (key === regionKey) return;
     regionKey = key;
-    void invoke('dock_side_regions', { edge: position, areas: visibleAreas, rail: measuredRail, anchor })
+    void invoke<boolean>('dock_side_regions', {
+      edge: position, areas: visibleAreas, rail: measuredRail, anchor, viewport: { width, height },
+    })
+      .then(applied => {
+        if (applied) regionRetries = 0;
+        if (applied || regionKey !== key) return;
+        // Measured for an older window size or scale; measure again once it settles.
+        regionKey = '';
+        if (regionRetries++ < 20) setTimeout(queueSideRegions, 100);
+      })
       .catch(() => { if (regionKey === key) regionKey = ''; });
   });
 }
@@ -1010,6 +1053,32 @@ async function importWindowsPins() {
   } catch (cause) {
     windowsPinsNotice.value = cause instanceof Error ? cause.message : String(cause);
   } finally { importingWindowsPins.value = false; }
+}
+
+function openSetup() {
+  setupNotice.value = '';
+  void changeSurface('setup');
+}
+
+async function chooseSetup(choice: 'windows' | 'fresh') {
+  if (setupBusy.value) return;
+  setupBusy.value = choice;
+  setupNotice.value = '';
+  try {
+    let pins = { keys: [] as string[], dividerKeys: [] as string[] };
+    if (choice === 'windows') {
+      const result = await invoke<WindowsPins>('dock_windows_pins');
+      if (closed) return;
+      if (!result.keys.length) throw Error('No Windows taskbar pins were found. Try Start fresh instead.');
+      apps.value = result.apps;
+      pins = result;
+    }
+    if (!saveDockPreferences(everydaySetup(readDockPreferences(), choice, pins))) return;
+    refreshRail();
+    await changeSurface(null);
+  } catch (cause) {
+    setupNotice.value = cause instanceof Error ? cause.message : String(cause);
+  } finally { setupBusy.value = ''; }
 }
 
 function removeWorkingSet(id: string) {
@@ -1266,6 +1335,12 @@ function isFileGesture(event: DragEvent) {
 function endFileDrag() {
   fileDragDepth = 0;
   draggingFile.value = false;
+  window.clearTimeout(dragHoverTimer);
+  dragHoverKey = undefined;
+  if (dragOpenedPreview) {
+    dragOpenedPreview = false;
+    if (!closed && hoverPreview && surface.value === 'group') void changeSurface(null);
+  }
   offeredExtension = undefined;
   fileOfferRevision++;
   fileTargets.value = undefined;
@@ -1288,6 +1363,7 @@ function overFileDrag(event: DragEvent) {
   if (!transfer || !isFileGesture(event) || !visible.value) return;
   const tile = event.target instanceof Element && event.target.closest(fileTileSelector);
   transfer.dropEffect = tile ? 'copy' : 'none';
+  trackDragHover(event.target);
   const item = transfer.items.length === 1 ? transfer.items[0] : undefined;
   const extension = item?.kind === 'file' ? extensionByMime.get(item.type) : undefined;
   if (!extension || extension === offeredExtension) return;
@@ -1296,6 +1372,59 @@ function overFileDrag(event: DragEvent) {
   void invoke<string[]>('dock_file_offer', { extension }).then(keys => {
     if (revision === fileOfferRevision) fileTargets.value = new Set(keys);
   }).catch(() => undefined);
+}
+
+// Resting a dragged file on an open app brings it forward so the file can be
+// dropped into its window, like the Windows taskbar.
+function trackDragHover(target: EventTarget | null) {
+  const element = target instanceof Element ? target : null;
+  const card = element?.closest<HTMLElement>('[data-window-id]');
+  const key = card ? `window:${card.dataset.windowId}` : element?.closest<HTMLElement>('[data-app-key]')?.dataset.appKey;
+  if (key === dragHoverKey) return;
+  dragHoverKey = key;
+  window.clearTimeout(dragHoverTimer);
+  if (key) dragHoverTimer = window.setTimeout(() => raiseForDrag(key), dragRaiseDelay);
+}
+
+function raiseForDrag(key: string) {
+  if (closed || !draggingFile.value || !visible.value) return;
+  // Windows won't switch the active window mid-drag, so this only lifts it.
+  const raise = (id: string) => void invoke('dock_raise_for_drop', { id }).catch(() => {});
+  if (key.startsWith('window:')) return raise(key.slice('window:'.length));
+  const group = groups.value.find(item => item.key === key);
+  const action = dragHoverAction(group);
+  if (action?.kind === 'focus') raise(action.id);
+  else if (action?.kind === 'choose' && group) {
+    dragOpenedPreview = true;
+    openGroup(group, true);
+  }
+}
+
+// Resting the pointer on a window preview peeks at that window full size.
+// Once peeking, moving to another preview switches at once, like Windows;
+// leaving the previews for a moment ends it.
+function offerPeek(event: PointerEvent, row: DockWindow) {
+  window.clearTimeout(peekTimer);
+  if (event.pointerType !== 'mouse' || event.buttons) return endPeek();
+  const show = () => {
+    if (closed || surface.value !== 'group') return;
+    peekTarget.value = row.id;
+    void invoke('dock_peek', { id: row.id }).catch(() => { if (peekTarget.value === row.id) peekTarget.value = null; });
+  };
+  if (peekTarget.value !== null) show();
+  else peekTimer = window.setTimeout(show, peekDelay);
+}
+
+function leavePeekCard() {
+  window.clearTimeout(peekTimer);
+  if (peekTarget.value !== null) peekTimer = window.setTimeout(endPeek, peekSwitchGrace);
+}
+
+function endPeek() {
+  window.clearTimeout(peekTimer);
+  if (peekTarget.value === null) return;
+  peekTarget.value = null;
+  void invoke('dock_peek', { id: null }).catch(() => {});
 }
 
 async function postDroppedFile(event: DragEvent) {
@@ -1409,12 +1538,30 @@ async function launchApp(app: DockApp) {
 
 async function focusWindow(window: DockWindow, activateOnly = false, iconSlot?: NativeSlot) {
   error.value = '';
+  // Focusing ends any peek natively.
+  globalThis.clearTimeout(peekTimer);
+  peekTarget.value = null;
   try {
     await invoke('dock_focus', { id: window.id, activateOnly, iconSlot });
     if (surface.value) await changeSurface(null);
   } catch (cause) {
     if (!surface.value) await changeSurface('windows');
     fail(cause);
+  }
+}
+
+async function closeWindows(rows: readonly DockWindow[]) {
+  if (closingWindows.value || !rows.length) return;
+  const revision = surfaceRevision;
+  closingWindows.value = true;
+  error.value = '';
+  try {
+    await invoke('dock_close_windows', { ids: rows.map(row => row.id) });
+  } catch (cause) {
+    if (!closed && revision === surfaceRevision) fail(cause);
+  } finally {
+    closingWindows.value = false;
+    updateWindows();
   }
 }
 
@@ -1720,6 +1867,8 @@ onMounted(async () => {
   window.addEventListener('dragleave', leaveFileDrag);
   window.addEventListener('drop', postDroppedFile);
   window.addEventListener('resize', resize);
+  scaleQuery = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+  scaleQuery.addEventListener('change', scaleChanged);
   window.addEventListener('keydown', closePanelOnEscape);
   window.addEventListener('storage', onStorage);
   document.addEventListener('visibilitychange', visibilityChanged);
@@ -1741,6 +1890,12 @@ onMounted(async () => {
     const stopList = await listen('dock-list-changed', updateWindows);
     if (closed) { stopList(); return; }
     unlistenList = stopList;
+    // "Hey Buzu, switch the taskbar to focus": native validated the mode name.
+    const stopMode = await listen<string>('dock-select-mode', ({ payload }) => {
+      if (Object.hasOwn(dockModes, payload)) selectMode(payload as DockMode);
+    });
+    if (closed) { stopMode(); return; }
+    unlistenMode = stopMode;
     const stopReplacement = await listen<boolean>('dock-replacement-changed', ({ payload }) => {
       replacing.value = payload;
     });
@@ -1778,6 +1933,9 @@ onMounted(async () => {
     const stopActivity = await listen('activity-suggestion-changed', updateActivityAdvice);
     if (closed) { stopActivity(); return; }
     unlistenActivity = stopActivity;
+    const stopWake = await getCurrentWebviewWindow().listen('dock-wake-heard', flashWakeHeard);
+    if (closed) { stopWake(); return; }
+    unlistenWake = stopWake;
     void updateActivityAdvice();
     replacing.value = await invoke<boolean>('desktop_taskbar_replacement');
     await Promise.all([refreshWindows(), preferences.value.pins.length || activeWindowsPins.value ? loadCatalog() : Promise.resolve()]);
@@ -1789,11 +1947,16 @@ onMounted(async () => {
     visible.value = true;
     controlsRequested ||= requested;
     showRequestedControls();
+    // A brand-new taskbar asks once how to start; saved taskbars are never asked.
+    if (preferences.value.setupChoice === null && !surface.value) void changeSurface('setup', false);
     void loadCatalog().catch(() => {});
   } catch (cause) { fail(cause); }
 });
 onBeforeUnmount(() => {
+  endPeek();
   closed = true;
+  unlistenWake?.();
+  window.clearTimeout(wakeFlashTimer);
   endFileDrag();
   window.removeEventListener('dragenter', enterFileDrag);
   window.removeEventListener('dragover', overFileDrag);
@@ -1814,6 +1977,8 @@ onBeforeUnmount(() => {
   clearVolumeFeedback();
   document.removeEventListener('visibilitychange', visibilityChanged);
   window.removeEventListener('resize', resize);
+  scaleQuery?.removeEventListener('change', scaleChanged);
+  scaleQuery = null;
   window.removeEventListener('keydown', closePanelOnEscape);
   window.removeEventListener('storage', onStorage);
   iconObserver.disconnect();
@@ -1821,6 +1986,7 @@ onBeforeUnmount(() => {
   unlisten?.();
   unlistenControls?.();
   unlistenList?.();
+  unlistenMode?.();
   unlistenReplacement?.();
   unlistenPresentation?.();
   unlistenFileDrag?.();
@@ -1842,9 +2008,10 @@ onBeforeUnmount(() => {
       <Transition name="dock-sheet" @after-enter="panelReady = true" @before-leave="disablePanelInput" @after-leave="panelExited">
         <section v-if="surface" ref="panelSurface" class="dock-panel"
           :class="{ 'window-picker': surface === 'group', 'dock-app-menu': surface === 'group' && groupOptions, 'folder-panel': surface === 'folder',
-            'system-panel': anchoredPanel, 'sound-panel': surface === 'sound', 'tray-panel': surface === 'tray', 'mode-panel': surface === 'modes',
+            'system-panel': anchoredPanel, 'sound-panel': surface === 'sound', 'tray-panel': surface === 'tray', 'mode-panel': surface === 'modes', 'setup-panel': surface === 'setup',
             'dock-tools-panel': surface === 'tools', 'dock-quick-panel': surface === 'settings', 'dock-divider-panel': surface === 'divider' }"
-          :aria-label="panelTitle" :tabindex="anchoredPanel || surface === 'tools' ? -1 : undefined">
+          :aria-label="panelTitle" :tabindex="anchoredPanel || surface === 'tools' ? -1 : undefined"
+>
           <header class="dock-panel-heading">
             <button v-if="surface === 'group' && currentGroup?.app" class="panel-pin" type="button"
               :aria-label="`Pin ${currentGroup.name}`" :aria-pressed="currentGroup.pinned"
@@ -1870,6 +2037,9 @@ onBeforeUnmount(() => {
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 6h11M8 6V4h4v2m1.9 0-.6 10H6.7L6.1 6M9 9v4m2-4v4"/></svg>
               </button>
             </template>
+            <DockCloseButton v-if="surface === 'group' && currentGroup?.windows.length" all
+              :label="currentGroup.windows.length === 1 ? `Close ${currentGroup.name}` : `Close all ${currentGroup.name} windows`"
+              :busy="closingWindows" @close="closeWindows(currentGroup.windows)" />
             <button class="panel-close" type="button" aria-label="Close panel" title="Close panel" @click="changeSurface(null)">
               <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m6 6 8 8m0-8-8 8"/></svg>
             </button>
@@ -1880,6 +2050,8 @@ onBeforeUnmount(() => {
           <DockWifiPanel v-else-if="surface === 'wifi'" @windows="openSystemFlyout('quickSettings')"
             @location="openSystemFlyout('locationSettings')" />
           <DockTrayPanel v-else-if="surface === 'tray'" @opened="changeSurface(null)" />
+          <DockSetupPanel v-else-if="surface === 'setup'" :busy="setupBusy" :notice="setupNotice"
+            :again="preferences.setupChoice !== null" @choose="chooseSetup" @later="changeSurface(null)" />
           <DockModesPanel v-else-if="surface === 'modes'" :active="mode" :active-set="activeSet?.id ?? null"
             :sets="preferences.modes.sets" :apps="modeCatalog" :allowed="modeAllowed"
             :minutes-left="focusMinutesLeft" :has-custom-apps="modeSelection !== undefined" :loading="loading"
@@ -1888,7 +2060,7 @@ onBeforeUnmount(() => {
             @select="selectMode" @toggle-app="toggleModeApp" @reset="resetModeApps" @timer="toggleFocusTimer" @all-apps="openAllApps"
             @activity="openActivity" @undo-automatic="selectMode('everyday')"
             :importing-windows-pins="importingWindowsPins" :windows-pins-notice="windowsPinsNotice"
-            @select-set="selectWorkingSet" @save-set="saveWorkingSet" @remove-set="removeWorkingSet" @import-windows-pins="importWindowsPins" />
+            @select-set="selectWorkingSet" @save-set="saveWorkingSet" @remove-set="removeWorkingSet" @import-windows-pins="importWindowsPins" @setup-everyday="openSetup" />
           <div v-else-if="surface === 'tools'" class="dock-tool-list">
             <button type="button" class="dock-tool dock-mode-trigger" :title="modeLabel" @click="toggle('modes')">
               <DockModeIcon :mode="activeSet ? 'set' : mode" />
@@ -1963,22 +2135,28 @@ onBeforeUnmount(() => {
               <DockRecentFiles v-if="recentTarget" :key="`${recentTarget.kind}:${recentTarget.id}`" :target="recentTarget" @opened="changeSurface(null)"/>
               <section v-if="currentGroup?.windows.length" class="dock-app-menu-windows" aria-label="Open windows">
                 <h2 class="dock-panel-caption">Open windows</h2>
-                <button v-for="row in currentGroup.windows" :key="row.id" class="result" type="button"
-                  :aria-current="row.id === activeWindow || undefined" :title="row.title" @click="focusWindow(row, true)">
-                  <svg viewBox="0 0 20 20" class="dock-app-row-icon" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2.5"/><path d="M3 8h14"/></svg>
-                  <span class="truncate" dir="auto">{{ row.title }}</span>
-                </button>
+                <div v-for="row in currentGroup.windows" :key="row.id" class="dock-window-row">
+                  <button class="result" type="button" :aria-current="row.id === activeWindow || undefined"
+                    :title="row.title" @click="focusWindow(row, true)">
+                    <svg viewBox="0 0 20 20" class="dock-app-row-icon" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2.5"/><path d="M3 8h14"/></svg>
+                    <span class="truncate" dir="auto">{{ row.title }}</span>
+                  </button>
+                  <DockCloseButton :label="`Close window: ${row.title}`" :busy="closingWindows" @close="closeWindows([row])" />
+                </div>
               </section>
             </div>
             <div v-else-if="previewRows.length" ref="previewDeck" class="window-cards" aria-label="App windows">
-              <button v-for="row in previewRows" :key="row.id" type="button" class="window-card"
-                v-icon="{ kind: 'window', id: row.id }" :aria-current="row.id === activeWindow || undefined"
-                :title="row.title" @click="focusWindow(row, true)">
-                <span class="window-card-preview" :data-preview-id="row.id" aria-hidden="true">
-                  <DockAppIcon :source="icons.get(`window:${row.id}`)" />
-                </span>
-                <span class="window-card-title truncate">{{ row.title }}</span>
-              </button>
+              <div v-for="row in previewRows" :key="row.id" class="dock-window-preview">
+                <button type="button" class="window-card" v-icon="{ kind: 'window', id: row.id }" :data-window-id="row.id"
+                  :aria-current="row.id === activeWindow || undefined" :title="row.title" @click="focusWindow(row, true)"
+                  @pointerenter="offerPeek($event, row)" @pointerleave="leavePeekCard">
+                  <span class="window-card-preview" :data-preview-id="row.id" aria-hidden="true">
+                    <DockAppIcon :source="icons.get(`window:${row.id}`)" />
+                  </span>
+                  <span class="window-card-title truncate">{{ row.title }}</span>
+                </button>
+                <DockCloseButton :label="`Close window: ${row.title}`" :busy="closingWindows" @close="closeWindows([row])" />
+              </div>
             </div>
             <p v-else class="status">No open windows.</p>
             <div v-if="!groupOptions && previewPageCount > 1" class="window-page" aria-label="Window preview pages">
@@ -2079,9 +2257,13 @@ onBeforeUnmount(() => {
                 <p v-if="!foundApps.length && !foundFolders.length" class="status">No matching apps.</p>
               </template>
               <template v-else>
-                <button v-for="row in foundWindows" :key="row.id" v-icon="{ kind: 'window', id: row.id }" type="button" class="result" :aria-current="row.id === activeWindow || undefined" @click="focusWindow(row)">
-                  <span class="result-icon"><DockAppIcon :source="icons.get(`window:${row.id}`)" /></span><span class="truncate">{{ row.title }}<small>{{ row.app }}</small></span>
-                </button>
+                <div v-for="row in foundWindows" :key="row.id" class="dock-window-row">
+                  <button v-icon="{ kind: 'window', id: row.id }" type="button" class="result"
+                    :aria-current="row.id === activeWindow || undefined" @click="focusWindow(row)">
+                    <span class="result-icon"><DockAppIcon :source="icons.get(`window:${row.id}`)" /></span><span class="truncate">{{ row.title }}<small>{{ row.app }}</small></span>
+                  </button>
+                  <DockCloseButton :label="`Close window: ${row.title}`" :busy="closingWindows" @close="closeWindows([row])" />
+                </div>
                 <p v-if="!foundWindows.length" class="status">No matching windows.</p>
               </template>
             </div>
@@ -2090,7 +2272,8 @@ onBeforeUnmount(() => {
         </section>
       </Transition>
       <nav ref="railSurface" class="dock-rail" aria-label="Buzu taskbar preview">
-        <button type="button" class="utility launcher" title="Installed apps" aria-label="Installed apps" :aria-expanded="surface === 'apps'" @click="toggle('apps')">
+        <button type="button" class="utility launcher" title="Installed apps" aria-label="Installed apps" :aria-expanded="surface === 'apps'" :data-heard="wakeHeard || undefined" @click="toggle('apps')"
+          @contextmenu.prevent="openSystemFlyout('powerUser')">
           <span class="launcher-mark">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.7 2.6a1.8 1.8 0 0 1 2.6 0l2.1 3.9a4.5 4.5 0 0 0 2.1 2.1l3.9 2.1a1.8 1.8 0 0 1 0 2.6l-3.9 2.1a4.5 4.5 0 0 0-2.1 2.1l-2.1 3.9a1.8 1.8 0 0 1-2.6 0l-2.1-3.9a4.5 4.5 0 0 0-2.1-2.1l-3.9-2.1a1.8 1.8 0 0 1 0-2.6l3.9-2.1a4.5 4.5 0 0 0 2.1-2.1Z"/></svg>
           </span>

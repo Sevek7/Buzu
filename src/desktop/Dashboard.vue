@@ -28,6 +28,19 @@ import DashboardIcon from './DashboardIcon.vue';
 import ContextNotifications from './ContextNotifications.vue';
 import ContextIntegrations from './ContextIntegrations.vue';
 import ContextMemory from './ContextMemory.vue';
+import AboutYou from './AboutYou.vue';
+import PomodoroSettings from './PomodoroSettings.vue';
+import NotificationReactions from './NotificationReactions.vue';
+import WidgetSettings from './WidgetSettings.vue';
+import UpdateSettings from './UpdateSettings.vue';
+import WhatsNew from './WhatsNew.vue';
+import SettingsBackup from './SettingsBackup.vue';
+import ReportProblem from './ReportProblem.vue';
+import {whatsNewDecision} from './whatsNew';
+import {appVersion} from 'virtual:buzu-release-notes';
+import VoiceAssistant from './VoiceAssistant.vue';
+import OnboardingTour from './OnboardingTour.vue';
+import {ONBOARDING_VERSION,closedTour,tourSteps,tourTransition,type TourEvent,type TourState} from './onboarding';
 import {dockStorageKey,readDockPreferences,updateDockPreferences,type DockTheme} from './dockPreferences';
 import ActionCenter from './ActionCenter.vue';
 import ComputerTools from './ComputerTools.vue';
@@ -47,6 +60,17 @@ watchEffect(()=>{document.documentElement.dataset.theme=settings.value.dashboard
 const [initialSection, initialChat] = window.location.hash.slice(1).split('/');
 const section=ref<DashboardSection>(dashboardSections.some(s=>s.id===initialSection)?initialSection as DashboardSection:'overview'),query=ref(''),search=ref<HTMLInputElement>();
 const visitedChat = ref(section.value === 'chat');
+// "What's new" after an update: shown on Overview until Got it, or when the
+// island bubble opens #whats-new. Always available on the Updates page.
+const whatsNewRequested = ref(initialSection === 'whats-new');
+const whatsNewCard = computed(() => ready.value && (whatsNewRequested.value || whatsNewDecision({ seen: prefs.value.seenVersion, current: appVersion, onboardingVersion: prefs.value.onboardingVersion }) === 'show'));
+function whatsNewDone() {
+  whatsNewRequested.value = false;
+  if (prefs.value.seenVersion !== appVersion) edit('companion.seenVersion', appVersion);
+}
+// First-run tour: the companion opens #welcome once; Overview can reopen it.
+// Settings links inside it pause it (in memory) behind a Resume pill.
+const tour = ref<TourState>(initialSection === 'welcome' ? { phase: 'open', step: 0 } : closedTour);
 const requestedChat = ref<{ id: string } | undefined>(initialSection === 'chat' && initialChat ? { id: initialChat } : undefined);
 const initialRun = Number(initialChat);
 const requestedRun = ref<{ id: number } | undefined>(initialSection==='actions'&&Number.isSafeInteger(initialRun)&&initialRun>0?{id:initialRun}:undefined);
@@ -68,8 +92,8 @@ const companionStatus = computed(() => {
   return snapshot.value.desktop.mode === 'floating' ? 'Floating on your desktop' : 'In the Dynamic Island';
 });
 const groups: { label: string; sections: DashboardSection[] }[] = [
-  { label: 'Companion', sections: ['overview', 'studio', 'layout', 'taskbar', 'activity', 'behavior', 'profiles'] },
-  { label: 'Intelligence', sections: ['chat', 'actions', 'computer-tools', 'models', 'speech-models', 'voice', 'integrations'] },
+  { label: 'Companion', sections: ['overview', 'studio', 'layout', 'taskbar', 'activity', 'about', 'behavior', 'profiles'] },
+  { label: 'Intelligence', sections: ['chat', 'actions', 'computer-tools', 'models', 'assistant', 'speech-models', 'voice', 'integrations'] },
   { label: 'Preferences', sections: ['appearance', 'notifications', 'performance', 'privacy', 'accessibility'] },
   { label: 'System', sections: ['updates', 'diagnostics'] },
 ];
@@ -104,6 +128,10 @@ const dockDisplays = computed(() => {
 const { active:taskbarReplacement, enabled:taskbarEnabled, unavailable:taskbarAvailability, disabled:taskbarDisabled, status:taskbarStatus, toggle:switchTaskbar }=useTaskbarSwitch(session);
 const startWithWindows = ref<boolean | null>(null);
 const startupBusy = ref(false);
+/** Executable Windows starts at sign-in, when it is not this running copy. */
+const startupPath = ref('');
+const startupHelp = (base: string) => startupPath.value ? `${base} Starts: ${startupPath.value}` : base;
+const startupDisabled = computed(() => !native || startWithWindows.value === null || startupBusy.value);
 const taskbarWindowBehavior = computed(() => {
   const { smartHide, floatOverWindows } = settings.value.taskbar;
   return smartHide ? 'hide' : floatOverWindows ? 'float' : 'reserve';
@@ -149,18 +177,23 @@ function openFirstResult() {
   if (searching.value && matches.value[0]) void navigate(matches.value[0].id);
 }
 async function command(name:string,args?:Record<string,unknown>){error.value='';try{if(native)await invoke(name,args);else if(name==='desktop_visibility')session.accept({...snapshot.value,visible:!!args?.visible,peeked:false});else if(name==='desktop_peek')session.accept({...snapshot.value,peeked:!!args?.peeked});else if(name==='desktop_audition')notice.value='Expression previews play on the native Buzu island.';}catch(e){if(!disposed)error.value=String(e);}}
+interface WindowsStartupStatus { enabled: boolean; path: string | null; current: boolean }
 async function updateWindowsStartup(enabled?: boolean) {
   if (!native || startupBusy.value) return;
   startupBusy.value = true;
+  if (enabled !== undefined) error.value = '';
   try {
-    const registered = await invoke<boolean>('desktop_startup', { enabled });
-    if (!disposed) startWithWindows.value = registered;
+    const status = await invoke<WindowsStartupStatus>('desktop_startup', { enabled });
+    if (!disposed) {
+      startWithWindows.value = status.enabled;
+      startupPath.value = status.path && !status.current ? status.path : '';
+    }
   } catch (cause) {
     if (!disposed) error.value = String(cause);
   } finally { startupBusy.value = false; }
 }
 watch([section, ready], ([page, initialized]) => {
-  if (page === 'behavior' && initialized) void updateWindowsStartup();
+  if (initialized && (page === 'overview' || page === 'behavior')) void updateWindowsStartup();
 });
 function setTaskbarWindowBehavior(value: unknown) {
   if (value === 'hide') {
@@ -178,7 +211,7 @@ function keydown(event:KeyboardEvent){
  if(event.key==='Escape'&&query.value){query.value='';event.preventDefault();}
 }
 function download(){const text=exportSettings(settings.value),url=URL.createObjectURL(new Blob([text],{type:'application/json'}));urls.add(url);const link=document.createElement('a');link.href=url;link.download='buzu-settings-v1.json';link.click();setTimeout(()=>{URL.revokeObjectURL(url);urls.delete(url);},0);notice.value='Settings exported. Keys, history, shortcuts and screen positions are excluded.';}
-async function readBackup(event:Event){const input=event.target as HTMLInputElement,file=input.files?.[0];backup.value=null;backupError.value='';if(!file)return;try{if(file.size>65536)throw Error('Settings file exceeds 64 KB.');const parsed=importSettings(await file.text());if(!disposed)backup.value=parsed;}catch(e){if(!disposed)backupError.value=String(e);}finally{input.value='';}}
+async function readBackup(event:Event){const input=event.target as HTMLInputElement,file=input.files?.[0];backup.value=null;backupError.value='';if(!file)return;try{if(file.size>524288)throw Error('This settings file is larger than 512 KB.');const parsed=importSettings(await file.text());if(!disposed)backup.value=parsed;}catch(e){if(!disposed)backupError.value=String(e);}finally{input.value='';}}
 async function applyBackup(){if(!backup.value||importing.value)return;importing.value=true;try{await session.update(backup.value);backup.value=null;notice.value='Your preferences have been restored.';}catch{/* Live state is unchanged on native failure. */}finally{importing.value=false;}}
 function blur(){recording.value=false;}
 function refreshDockPreferences(event:StorageEvent){
@@ -200,8 +233,33 @@ function toggleDockModeWindows(enabled:unknown){
   error.value='';
   try{dockPreferences.value=updateDockPreferences({keepOpenAppsInModes:enabled===true});}catch(cause){error.value=String(cause);}
 }
+function tourEvent(event: TourEvent) {
+  const next = tourTransition(tour.value, event);
+  tour.value = next.state;
+  if (next.record && prefs.value.onboardingVersion < ONBOARDING_VERSION) edit('companion.onboardingVersion', ONBOARDING_VERSION);
+}
+const finishTour = () => tourEvent({ type: 'finish' });
+function resumeTour() {
+  // The tour does not draw over the chat workspace, so return to Overview first.
+  if (section.value === 'chat') void navigate('overview', false);
+  tourEvent({ type: 'resume' });
+}
+function tourNavigate(route: string, step: number) {
+  tourEvent({ type: 'pause', step });
+  openRoute(route);
+}
 function openRoute(route: string) {
   if (disposed) return;
+  if (route === 'whats-new') {
+    whatsNewRequested.value = true;
+    void navigate('overview', false);
+    return;
+  }
+  if (route === 'welcome') {
+    void navigate('overview', false);
+    tourEvent({ type: 'open' });
+    return;
+  }
   const [id, chatId] = route.split('/');
   if (id === 'chat' && chatId) requestedChat.value = { id: chatId };
   if (id === 'actions') {
@@ -233,7 +291,7 @@ onMounted(async () => {
 onBeforeUnmount(()=>{disposed=true;offSection?.();offDisplays?.();session.stop();window.removeEventListener('keydown',keydown);window.removeEventListener('blur',blur);window.removeEventListener('storage',refreshDockPreferences);for(const url of urls)URL.revokeObjectURL(url);});
 </script>
 <template>
- <div v-show="section!=='chat'" class="dashboard" :class="{'reduced-motion':prefs.reducedMotion}">
+ <div v-show="section!=='chat'" class="dashboard" :class="{'reduced-motion':prefs.reducedMotion}" :inert="tour.phase==='open'&&ready">
   <header class="dashboard-toolbar">
    <a class="skip-link" href="#dashboard-main">Skip to settings</a>
    <div class="dashboard-brand"><span class="brand-spark" aria-hidden="true">✦</span><span>Buzu</span><small>Settings</small></div>
@@ -285,6 +343,7 @@ onBeforeUnmount(()=>{disposed=true;offSection?.();offDisplays?.();session.stop()
       <div><h1 :id="`heading-${current.id}`" tabindex="-1">{{current.title}}</h1><p>{{current.description}}</p></div>
      </header>
      <template v-if="current.id==='overview'">
+      <WhatsNew v-if="whatsNewCard" acknowledge @done="whatsNewDone"/>
       <div class="overview-grid">
       <section class="companion-overview" aria-labelledby="overview-companion">
        <div class="overview-identity">
@@ -309,6 +368,8 @@ onBeforeUnmount(()=>{disposed=true;offSection?.();offDisplays?.();session.stop()
         <button @click="navigate('performance')"><DashboardIcon name="performance"/><span>Drawing limit</span><strong>{{desktopFrameRate(snapshot)==='unlimited'?'Unlimited':`${desktopFrameRate(snapshot)} FPS`}}</strong><DashboardIcon name="chevron"/></button>
         <button @click="navigate('layout')"><DashboardIcon name="layout"/><span>Island shortcut</span><kbd>{{settings.island.shortcut}}</kbd><DashboardIcon name="chevron"/></button>
        </div>
+       <PreferenceControl label="Start Buzu with Windows" :help="startupHelp('Open Buzu when you sign in.')"
+        :value="startWithWindows" :disabled="startupDisabled" @change="updateWindowsStartup($event === true)"/>
       </section>
       </div>
       <section class="overview-intelligence" aria-labelledby="overview-intelligence-heading">
@@ -319,6 +380,9 @@ onBeforeUnmount(()=>{disposed=true;offSection?.();offDisplays?.();session.stop()
         </button>
         <button @click="navigate('voice')">
          <DashboardIcon name="voice"/><span><strong>Voice &amp; Audio</strong><small>Set up your microphone and shortcut</small></span><DashboardIcon name="chevron"/>
+        </button>
+        <button @click="tourEvent({type:'open'})">
+         <DashboardIcon name="overview"/><span><strong>Show the tour again</strong><small>A quick walk through what Buzu can do</small></span><DashboardIcon name="chevron"/>
         </button>
        </div>
       </section>
@@ -401,14 +465,20 @@ onBeforeUnmount(()=>{disposed=true;offSection?.();offDisplays?.();session.stop()
        </div>
       </details>
      </template>
-     <template v-else-if="current.id==='profiles'||current.id==='diagnostics'"><PlacementControls :snapshot="snapshot" :native="native" :section="current.id" @edit="edit" @command="command"/></template>
+     <template v-else-if="current.id==='profiles'||current.id==='diagnostics'"><ReportProblem v-if="current.id==='diagnostics'" :snapshot="snapshot" :native="native"/><PlacementControls :snapshot="snapshot" :native="native" :section="current.id" @edit="edit" @command="command"/></template>
+     <template v-else-if="current.id==='about'">
+      <p v-if="prefs.privacy" class="inline-note">Turn Privacy Shield off to see or change what Buzu knows about you.</p>
+      <AboutYou v-else-if="ready"/>
+      <SettingsGroup title="Greeting" icon="about"><PreferenceControl label="Greet me when I sign in" help="When you start Buzu, sign in or unlock Windows, the island shows a short hello (Good morning, Good evening, Still up?) with your name, and Happy birthday once on your day. At most once every 30 minutes, without sound, and never during Privacy Shield, Peek or while Buzu is hidden or paused." :value="prefs.greet" @change="edit('companion.greet',$event)"/></SettingsGroup>
+     </template>
      <template v-else-if="current.id==='behavior'">
       <SettingsGroup title="Startup" icon="updates">
-       <PreferenceControl label="Start Buzu with Windows" help="Open Buzu when you sign in to Windows."
-        :value="startWithWindows" :disabled="!native || startWithWindows === null || startupBusy" @change="updateWindowsStartup($event === true)"/>
+       <PreferenceControl label="Start Buzu with Windows" :help="startupHelp('Open Buzu when you sign in to Windows.')"
+        :value="startWithWindows" :disabled="startupDisabled" @change="updateWindowsStartup($event === true)"/>
       </SettingsGroup>
-      <SettingsGroup title="His response to you" icon="behavior"><PreferenceControl label="Personality" help="Controls optional cursor-approach reactions and occasional conversation sounds. Quiet keeps conversation acknowledgments silent; direct clicks and dragging keep their behavior." kind="select" :value="prefs.personality" :options="[{id:'quiet',label:'Quiet'},{id:'balanced',label:'Balanced'},{id:'playful',label:'Playful'}]" @change="edit('companion.personality',$event)"/><PreferenceControl label="Mouse tracking" help="Follows your pointer outside the island too." kind="select" :value="settings.island.tracking" :options="tracking" @change="edit('island.tracking',$event)"/><PreferenceControl label="Natural standing motion" help="Controls gentle body breathing and head bob. It does not pause flame, blinking or expressions." :value="prefs.idleMotion" @change="edit('companion.idleMotion',$event)"/></SettingsGroup><p class="future-note">No unsolicited autonomous reactions are added. Contextual reactions will use real events from future integrations.</p>
+      <SettingsGroup title="His response to you" icon="behavior"><PreferenceControl label="Personality" help="Controls optional cursor-approach reactions and occasional conversation sounds. Quiet keeps conversation acknowledgments silent; direct clicks and dragging keep their behavior." kind="select" :value="prefs.personality" :options="[{id:'quiet',label:'Quiet'},{id:'balanced',label:'Balanced'},{id:'playful',label:'Playful'}]" @change="edit('companion.personality',$event)"/><PreferenceControl label="Mouse tracking" help="Follows your pointer outside the island too." kind="select" :value="settings.island.tracking" :options="tracking" @change="edit('island.tracking',$event)"/><PreferenceControl label="Natural standing motion" help="Controls gentle body breathing and head bob. It does not pause flame, blinking or expressions." :value="prefs.idleMotion" @change="edit('companion.idleMotion',$event)"/><PreferenceControl label="Mood follows time and battery" help="Sleepy late at night (11 PM–5 AM), bright in the morning (6–11 AM), calm in the evening, tired when the battery is at 20% or less, with one happy moment when you plug in. Uses existing expressions, stays silent except that charging moment (never in Quiet), and pauses with Privacy Shield, Peek and hiding. Clicks, dragging and conversations always take over." :value="prefs.mood" @change="edit('companion.mood',$event)"/></SettingsGroup><p class="future-note">Besides the optional mood above, no unsolicited autonomous reactions are added. Contextual reactions will use real events from future integrations.</p>
      </template>
+     <template v-else-if="current.id==='assistant'"><VoiceAssistant :privacy="prefs.privacy" @speech="navigate('voice')"/></template>
      <template v-else-if="current.id==='speech-models'"><SpeechModels/></template>
      <template v-else-if="current.id==='voice'">
       <SettingsGroup title="Interface" icon="layout"><PreferenceControl label="Peek sounds" help="A soft sound when Buzu tucks into or returns from the edge. Respects mute, voice volume and Privacy Shield." :value="prefs.interfaceSounds" @change="edit('companion.interfaceSounds',$event)"/></SettingsGroup>
@@ -417,6 +487,9 @@ onBeforeUnmount(()=>{disposed=true;offSection?.();offDisplays?.();session.stop()
      <template v-else-if="current.id==='notifications'">
       <p v-if="prefs.privacy" class="group-intro">Turn Privacy Shield off to open the inbox and manage reminders.</p>
       <ContextNotifications v-else-if="ready"/>
+      <PomodoroSettings v-if="ready&&!prefs.privacy"/>
+      <NotificationReactions v-if="ready"/>
+      <WidgetSettings v-if="ready&&!prefs.privacy" :prefs="prefs" @edit="edit"/>
       <SettingsGroup title="Beside Buzu" icon="notifications"><PreferenceControl label="Compact card" help="One card at a time. Selecting a card never expands the island." kind="select" :value="prefs.card" :options="cards" @change="edit('companion.card',$event)"/></SettingsGroup>
       <SettingsGroup title="Media &amp; spectrum" icon="voice">
         <PreferenceControl label="Follow Windows playback" help="Show the current media session in the island and offer playback controls." :value="prefs.media.enabled" @change="edit('companion.media',{...prefs.media,enabled:$event})"/>
@@ -435,7 +508,8 @@ onBeforeUnmount(()=>{disposed=true;offSection?.();offDisplays?.();session.stop()
       <SettingsGroup title="Privacy Shield" icon="privacy"><PreferenceControl label="Hide personal context" help="Hides contextual text, silences Buzu and stops active chat, voice and computer actions." :value="prefs.privacy" @change="edit('companion.privacy',$event)"/></SettingsGroup>
       <ChatPolicySettings mode="retention"/>
       <ContextMemory v-if="ready&&!prefs.privacy"/>
-      <SettingsGroup title="Backup & restore" icon="privacy"><p class="group-intro">Move your appearance and behavior preferences between installations. Keys, conversations, global shortcuts, screen IDs and positions are excluded.</p><div class="button-row"><button @click="download">Export settings</button><button @click="fileInput?.click()">Import settings</button><input ref="fileInput" class="visually-hidden" type="file" accept="application/json,.json" aria-label="Choose settings file" @change="readBackup"></div>
+      <SettingsBackup v-if="native" :settings="settings" :pending="pending" :privacy="prefs.privacy" :update="session.update"/>
+      <SettingsGroup v-else title="Backup & restore" icon="privacy"><p class="group-intro">Browser preview: move appearance and behavior preferences only. The Windows app backs up everything to a file.</p><div class="button-row"><button @click="download">Export settings</button><button @click="fileInput?.click()">Import settings</button><input ref="fileInput" class="visually-hidden" type="file" accept="application/json,.json" aria-label="Choose settings file" @change="readBackup"></div>
        <p v-if="backupError" role="alert" class="inline-note warning">{{backupError}}</p>
        <div v-if="backup" class="import-preview"><h3>Review your changes</h3><p>{{changes.length?`${changes.length} preferences will change.`:'These preferences already match.'}} Your current screen and shortcut stay in place.</p><ul><li v-for="[key,value] in changes" :key="key"><span>{{backupPreferenceLabels[key]}}</span><code>{{describePreference(value)}}</code></li></ul><div class="button-row"><button class="primary" :disabled="importing||pending>0||!changes.length" @click="applyBackup">{{importing?'Restoring…':'Apply settings'}}</button><button :disabled="importing" @click="backup=null">Cancel</button></div></div>
       </SettingsGroup>
@@ -461,11 +535,20 @@ onBeforeUnmount(()=>{disposed=true;offSection?.();offDisplays?.();session.stop()
       <p v-if="prefs.privacy||snapshot.suspended" class="group-intro">Computer Tools is paused.</p>
       <ComputerTools v-else-if="ready" @review="id=>openRoute(`actions/${id}`)" @chat="id=>openRoute(`chat/${id}`)"/>
      </template>
-     <template v-else-if="current.id==='updates'"><SettingsGroup title="Buzu for Windows" icon="updates"><p class="group-intro">Preview · version 0.1.0</p><p class="group-intro">This build is portable. Automatic updates and installation options are planned for a future update. No update check or download runs in the background.</p></SettingsGroup></template>
+     <template v-else-if="current.id==='updates'"><UpdateSettings :enabled="prefs.autoUpdate" @edit="edit"/><WhatsNew/></template>
     </section>
    </div>
   </main>
  </div>
+ <div v-if="ready&&tour.phase==='paused'" class="tour-resume" role="region" aria-label="Paused tour">
+  <button type="button" class="tour-resume-main" @click="resumeTour">Resume tour · step {{tour.step+1}} of {{tourSteps.length}}</button>
+  <button type="button" class="tour-resume-close" aria-label="End tour" title="End tour" @click="finishTour">×</button>
+ </div>
+ <OnboardingTour v-if="ready&&tour.phase==='open'&&section!=='chat'" :start="tour.step" :prefs="prefs" :native="native" :paused="snapshot.paused||snapshot.suspended" :fps="previewRate"
+  :outfit="settings.outfit" :accessory="settings.desktop.accessories[settings.outfit]" :island-shortcut="settings.island.shortcut"
+  :taskbar="{enabled:taskbarEnabled,active:taskbarReplacement,disabled:taskbarDisabled,status:taskbarStatus,unavailable:taskbarAvailability}"
+  :startup="{enabled:startWithWindows,disabled:startupDisabled}"
+  @edit="edit" @navigate="tourNavigate" @taskbar="switchTaskbar" @startup="updateWindowsStartup" @finish="finishTour"/>
  <ChatPanel v-if="ready&&visitedChat&&!prefs.privacy" v-show="section==='chat'" workspace :active="section==='chat'" :inert="section!=='chat'"
   :requested-chat="requestedChat" :blocked-reason="chatBlocked" @models="navigate('models')" @settings="navigate('overview')"/>
  <main v-if="section==='chat'&&(!ready||prefs.privacy)" class="workspace-gate">

@@ -24,4 +24,13 @@ describe('explicit Peek interface earcons',()=>{
   f.audio.ended=true;f.audio.onended?.call(f.audio as unknown as GlobalEventHandlers,new Event('ended'));expect(f.audio.removeAttribute).toHaveBeenCalled();
   f.sounds.destroy();expect(f.audio.onended).toBeNull();const count=f.audio.play.mock.calls.length;f.sounds.play('open',true,1);expect(f.audio.play).toHaveBeenCalledTimes(count);
  });
+ it('plays the wake chime on its own preloaded player, louder than Peek cues',()=>{
+  const players:ReturnType<typeof fixture>['audio'][]=[];
+  const sounds=new InterfaceSounds(()=>{const f=fixture();players.push(f.audio);return f.audio;});
+  sounds.prepareReady();expect(players).toHaveLength(1);expect(players[0]!.src).toContain('wake_ready.wav');expect(players[0]!.play).not.toHaveBeenCalled();
+  sounds.play('ready',true,1);expect(players).toHaveLength(1);expect(players[0]!.play).toHaveBeenCalledTimes(1);expect(players[0]!.volume).toBeCloseTo(.45);
+  sounds.play('open',true,1);expect(players).toHaveLength(2);expect(players[0]!.src).toContain('wake_ready.wav');
+  sounds.play('ready',false,1);sounds.play('ready',true,0);expect(players[0]!.play).toHaveBeenCalledTimes(1);
+  sounds.destroy();sounds.play('ready',true,1);expect(players[0]!.play).toHaveBeenCalledTimes(1);
+ });
 });

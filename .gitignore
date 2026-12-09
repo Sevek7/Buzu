@@ -11,3 +11,6 @@ checkpoints/
 .env
 .env.*
 !.env.example
+
+# Update signing keys never belong in the repository.
+*.key

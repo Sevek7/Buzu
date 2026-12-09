@@ -267,6 +267,31 @@ pub(crate) fn focus_window_handle(hwnd: HWND, expected_pid: u32) -> bool {
     }
 }
 
+/// Closes (politely, as if the user clicked ×) or minimizes every open window
+/// of the named apps. Returns the app names that had windows.
+pub(crate) fn apps_windows(names: &[String], close: bool) -> Vec<String> {
+    let mut touched: Vec<String> = vec![];
+    for window in window_list() {
+        let Some(name) = names.iter().find(|name| {
+            let query = name.trim().trim_end_matches(".exe").to_lowercase();
+            !query.is_empty() && match_window(&window, &query) > 0
+        }) else {
+            continue;
+        };
+        let done = unsafe {
+            if close {
+                PostMessageW(window.handle, WM_CLOSE, 0, 0) != 0
+            } else {
+                ShowWindowAsync(window.handle, SW_MINIMIZE) != 0
+            }
+        };
+        if done && !touched.contains(name) {
+            touched.push(name.clone());
+        }
+    }
+    touched
+}
+
 fn match_window(window: &Window, query: &str) -> u8 {
     let title = window.title.trim().to_lowercase();
     if title == query {

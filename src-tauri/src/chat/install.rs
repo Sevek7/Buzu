@@ -86,8 +86,7 @@ impl Drop for Extraction {
         unsafe {
             windows_sys::Win32::Foundation::CloseHandle(self.job as _)
         };
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        crate::speech::process::stop(&mut self.child, "local-ai");
     }
 }
 impl Drop for TemporaryInstall {
