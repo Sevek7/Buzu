@@ -1,6 +1,7 @@
 [package]
 name = "buzu-desktop"
 version = "0.2.0"
+license = "GPL-3.0-only"
 description = "Buzu desktop companion — Dynamic Island"
 edition = "2021"
 

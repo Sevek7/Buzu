@@ -7,6 +7,7 @@
   <a href="https://github.com/Sevek7/Buzu/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011-b58cff?style=for-the-badge&logo=windows&logoColor=white&labelColor=2a1747" alt="Windows 10 and 11"></a>
   <a href="https://github.com/Sevek7/Buzu/releases"><img src="https://img.shields.io/github/downloads/Sevek7/Buzu/total?style=for-the-badge&color=ff9ad5&labelColor=2a1747" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/AI-runs%20on%20your%20PC-7ee0b8?style=for-the-badge&labelColor=2a1747" alt="AI runs on your PC">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-8ec5ff?style=for-the-badge&labelColor=2a1747" alt="License GPL-3.0"></a>
 </p>
 
 <p align="center">
@@ -169,6 +170,15 @@ npm run desktop:installer
 ```
 
 The installer and checksum are written to the `release/bundle/nsis/` folder under the build target directory. Use `npm run dev` for the character prototype in a browser.
+
+## 📜 License
+
+Buzu is **free and open source** under the [GNU GPL v3](LICENSE). Copyright © 2026 Mahmoud El-Sawah (Sevek).
+
+- 🔓 You can use, study, change and share Buzu. Anything you share that's based on it must stay open under the GPL v3 too.
+- 🔥 The **Buzu name, logo and flame character** are not part of the license. Forks need their own name and icon. See [TRADEMARKS.md](TRADEMARKS.md).
+- 🤝 Want to contribute? Read [CONTRIBUTING.md](CONTRIBUTING.md) first; contributions need the CLA.
+- 🧾 Third-party parts and downloaded models keep their own licenses: see [licenses/](licenses/).
 
 ---
 

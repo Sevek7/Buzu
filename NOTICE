@@ -1,0 +1,19 @@
+Buzu
+Copyright (C) 2026 Mahmoud El-Sawah (Sevek) <https://github.com/Sevek7>
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License, version 3 only, as
+published by the Free Software Foundation. See the LICENSE file.
+
+This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
+for more details.
+
+Additional term under GPL-3.0 section 7(e): this license does not grant
+any rights to use the "Buzu" name, the Buzu logo or the Buzu flame
+character as trademarks. See TRADEMARKS.md.
+
+Third-party components keep their own licenses. See the licenses/ folder.
+Models that Buzu downloads at runtime (speech, voice, wake word, local AI)
+are covered by their own licenses, listed in the app and in licenses/.
