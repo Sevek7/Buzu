@@ -1,0 +1,114 @@
+# Builds Buzu's Windows installer on GitHub's own Windows machines.
+#
+# - Every push to main and every pull request: build and keep the installer as
+#   a downloadable workflow artifact (nothing is published).
+# - A pushed tag like v0.3.0: build, then attach the installer and its .sha256
+#   to the GitHub release of that tag (the in-app updater needs exactly
+#   Buzu_<version>_x64-setup.exe and Buzu_<version>_x64-setup.exe.sha256).
+# - Code signing through SignPath Foundation runs only after the project is
+#   approved there and the repository variable SIGNPATH_ENABLED is "true"
+#   (see CODE_SIGNING_POLICY.md).
+name: Windows installers
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install JavaScript packages
+        run: npm ci
+
+      - name: Test
+        run: npm run desktop:verify
+
+      - name: Build the installer
+        run: npm run desktop:installer
+
+      - name: Collect the installer
+        id: files
+        shell: pwsh
+        run: |
+          $dir = 'src-tauri/target/release/bundle/nsis'
+          $exe = Get-ChildItem $dir -Filter '*_x64-setup.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'No installer was built' }
+          "exe=$($exe.FullName)" >> $env:GITHUB_OUTPUT
+          "name=$($exe.Name)" >> $env:GITHUB_OUTPUT
+
+      - name: Upload the unsigned installer for signing
+        id: unsigned
+        if: vars.SIGNPATH_ENABLED == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-installer
+          path: ${{ steps.files.outputs.exe }}
+
+      - name: Sign with SignPath Foundation
+        if: vars.SIGNPATH_ENABLED == 'true'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: buzu
+          signing-policy-slug: ${{ startsWith(github.ref, 'refs/tags/v') && 'release-signing' || 'test-signing' }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Use the signed installer and write its checksum
+        id: final
+        shell: pwsh
+        run: |
+          $exe = '${{ steps.files.outputs.exe }}'
+          if (Test-Path 'signed/${{ steps.files.outputs.name }}') { Copy-Item 'signed/${{ steps.files.outputs.name }}' $exe -Force }
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          [IO.File]::WriteAllText("$exe.sha256", "$hash  ${{ steps.files.outputs.name }}`n")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: buzu-installer
+          path: |
+            ${{ steps.files.outputs.exe }}
+            ${{ steps.files.outputs.exe }}.sha256
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Attach the installer to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Buzu ${GITHUB_REF_NAME#v}" --notes "Release notes: see CHANGELOG.md"
+          gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber

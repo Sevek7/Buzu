@@ -141,6 +141,10 @@ Want the Windows taskbar back? Switch off Buzu Taskbar or press <kbd>Ctrl</kbd> 
 | 💾 Disk | ~1 GB for Buzu and his voice, plus any AI and speech models you choose |
 | 🌐 WebView2 | Included with Windows 11; Setup fetches it on Windows 10 if needed |
 
+### 🔏 Code signing
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Signing starts with the next release; see the [code signing policy](CODE_SIGNING_POLICY.md).
+
 ## 🔒 Privacy
 
 - 🏠 **Local-first.** Speech, the wake word, Buzu's voice and the default AI all run on your PC.
@@ -149,6 +153,8 @@ Want the Windows taskbar back? Switch off Buzu Taskbar or press <kbd>Ctrl</kbd> 
 - 🚫 **Never look at** list: password managers and banking apps are blocked out of the box. Add your own.
 - 📸 Screenshots for **Explain this** are taken only when you ask, kept in memory and never saved.
 - 📝 **Report a problem** shows you every line before you save it, with paths and names removed. Nothing is uploaded.
+
+Read the full [privacy policy](PRIVACY.md).
 
 ## ❓ FAQ
 
