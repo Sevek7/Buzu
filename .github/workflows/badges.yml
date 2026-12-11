@@ -1,0 +1,56 @@
+name: README badges
+
+# Draws the live Version / Downloads / Stars badges in Buzu's own style and
+# stores them on the `badges` branch, which the README links to.
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: readme-badges
+  cancel-in-progress: false
+
+jobs:
+  badges:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Draw badges
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm install --no-save --no-package-lock anafanafo@2
+          node scripts/readme-badges.mjs stats "$RUNNER_TEMP/badges"
+
+      - name: Publish to the badges branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin badges >/dev/null; then
+            git fetch --depth 1 origin badges
+            git worktree add "$RUNNER_TEMP/branch" FETCH_HEAD
+            git -C "$RUNNER_TEMP/branch" switch -c badges
+          else
+            git worktree add --detach "$RUNNER_TEMP/branch"
+            git -C "$RUNNER_TEMP/branch" switch --orphan badges
+          fi
+          cp "$RUNNER_TEMP"/badges/*.svg "$RUNNER_TEMP/branch/"
+          cd "$RUNNER_TEMP/branch"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Badges unchanged."
+            exit 0
+          fi
+          git commit -m "Update README badges"
+          git push origin badges

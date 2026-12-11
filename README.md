@@ -17,25 +17,27 @@
   <img src="docs/media/badges/vue.svg" alt="Vue 3">
   <a href="LICENSE"><img src="docs/media/badges/gpl.svg" alt="License GPL-3.0"></a>
   <br>
-  <a href="https://github.com/Sevek7/Buzu/releases/latest"><img src="https://img.shields.io/github/v/release/Sevek7/Buzu?label=version&color=ff7a18&style=for-the-badge&labelColor=21163b&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0yMS40IDExLjZsLTktOUEyIDIgMCAwIDAgMTEgMkg0YTIgMiAwIDAgMC0yIDJ2N2MwIC42LjIgMS4xLjYgMS40bDkgOWMuNC40LjkuNiAxLjQuNnMxLS4yIDEuNC0uNmw3LTdjLjQtLjQuNi0uOS42LTEuNHMtLjItMS0uNi0xLjR6TTUuNSA3QTEuNSAxLjUgMCAxIDEgNyA1LjUgMS41IDEuNSAwIDAgMSA1LjUgN3oiLz48L3N2Zz4%3D" alt="Latest version"></a>
-  <a href="https://github.com/Sevek7/Buzu/releases"><img src="https://img.shields.io/github/downloads/Sevek7/Buzu/total?label=downloads&color=ec4899&style=for-the-badge&labelColor=21163b&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0xMiAzYTEgMSAwIDAgMSAxIDF2OS42bDMuMy0zLjNhMSAxIDAgMSAxIDEuNCAxLjRsLTUgNWExIDEgMCAwIDEtMS40IDBsLTUtNWExIDEgMCAxIDEgMS40LTEuNGwzLjMgMy4zVjRhMSAxIDAgMCAxIDEtMXpNNCAxOWExIDEgMCAwIDEgMSAxaDE0YTEgMSAwIDEgMSAyIDAgMiAyIDAgMCAxLTIgMkg1YTIgMiAwIDAgMS0yLTIgMSAxIDAgMCAxIDEtMXoiLz48L3N2Zz4%3D" alt="Downloads"></a>
-  <a href="https://github.com/Sevek7/Buzu/stargazers"><img src="https://img.shields.io/github/stars/Sevek7/Buzu?label=stars&color=f5b301&style=for-the-badge&labelColor=21163b&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0xMiAybDMuMSA2LjMgNi45IDEtNSA0LjkgMS4yIDYuOEwxMiAxNy44IDUuOCAyMWwxLjItNi44LTUtNC45IDYuOS0xeiIvPjwvc3ZnPg%3D%3D" alt="GitHub stars"></a>
+  <a href="https://github.com/Sevek7/Buzu/releases/latest"><img src="https://raw.githubusercontent.com/Sevek7/Buzu/badges/version.svg" alt="Latest version"></a>
+  <a href="https://github.com/Sevek7/Buzu/releases"><img src="https://raw.githubusercontent.com/Sevek7/Buzu/badges/downloads.svg" alt="Downloads"></a>
+  <a href="https://github.com/Sevek7/Buzu/stargazers"><img src="https://raw.githubusercontent.com/Sevek7/Buzu/badges/stars.svg" alt="GitHub stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sevek7/Buzu/releases/latest"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20Download%20Buzu-for%20Windows-ffd27a?style=for-the-badge&labelColor=5b2a86" alt="Download Buzu for Windows" height="42"></a>
+  <a href="https://github.com/Sevek7/Buzu/releases/latest"><img src="docs/media/badges/download.svg" alt="Download Buzu for Windows"></a>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/buzu-showcase-still.webp">
-    <img src="docs/media/buzu-showcase.webp" alt="Buzu waves and sends hearts above the Smart Taskbar as app icons lift under the pointer" width="952">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/buzu-tour-still.webp">
+    <img src="docs/media/buzu-tour.webp" alt="A tour of Buzu: the desktop companion, Hey Buzu, rich chat answers, the Dynamic Island, the smart taskbar, Explain this, private local AI and outfits" width="960">
   </picture>
 </p>
 
 <p align="center">
+  <a href="#-see-it-in-action">In action</a> ·
   <a href="#-highlights">Highlights</a> ·
   <a href="#-and-a-lot-more">More features</a> ·
+  <a href="#-coming-soon">Coming soon</a> ·
   <a href="#-install">Install</a> ·
   <a href="#-privacy">Privacy</a> ·
   <a href="#-faq">FAQ</a> ·
@@ -52,6 +54,24 @@ Buzu is a small animated flame who lives at the top of your Windows desktop. Say
 He also brings two things Windows never had: a **Dynamic Island** for music, notifications and widgets, and an optional **Smart Taskbar** that looks better and gets out of your way.
 
 Buzu is **free, open source and has no account, ads or tracking.**
+
+## 🎬 See it in action
+
+### ⌨️ Just talk, and Buzu types
+
+Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>D</kbd> in any app and speak. Emails, chats, notes, documents: your words appear right where your cursor is, transcribed on your PC.
+
+<p align="center">
+  <img src="docs/media/demo-dictation.webp" alt="Buzu typing a spoken email into a New message window while the island shows Dictating" width="960">
+</p>
+
+### 🧠 Explain anything, even hard math
+
+Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>X</kbd> or say “Buzu, explain this”, draw around a problem, a chart or an error, and Buzu walks you through it step by step.
+
+<p align="center">
+  <img src="docs/media/demo-explain.webp" alt="A calculus integral selected on screen and Buzu solving it step by step with integration by parts" width="960">
+</p>
 
 ## ✨ Highlights
 
@@ -82,9 +102,12 @@ Buzu is **free, open source and has no account, ads or tracking.**
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/media/features/explain-this.webp" alt="A chart selected on screen and Buzu explaining it">
-      <h3>👀 Explain anything on screen</h3>
-      Draw around a chart, an error or a page on any monitor and ask “explain this”. The picture is used once and never saved.
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/reactions/preview.png">
+        <img src="docs/media/reactions/preview.webp" alt="Buzu’s animated head with a big grin, heart eyes, surprise, a grumpy frown, sleep, and a sneeze">
+      </picture>
+      <h3>😄 He reacts to you</h3>
+      Buzu grins at good news, sends hearts, sneezes, falls asleep when you're away and dances along to your music. He feels alive on your desktop, not like another window.
     </td>
     <td width="50%" valign="top">
       <img src="docs/media/features/chat.webp" alt="A chat answer with a table, a formula and a numbered list">
@@ -98,7 +121,6 @@ Buzu is **free, open source and has no account, ads or tracking.**
 
 | | |
 | --- | --- |
-| ⌨️ **Dictation anywhere** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>D</kbd> types what you say into the app in front of you. |
 | 🍅 **Focus and reminders** | A Pomodoro timer and “remind me at 5 to…” with Snooze and Done on the island. |
 | 📋 **Clipboard history** | Text, pictures and files you copy, encrypted on your PC. |
 | 🗂️ **Hands-free files** | “Make these a PDF”, “shrink these pictures”, “organize my Downloads”, always with Confirm and Undo. |
@@ -106,6 +128,43 @@ Buzu is **free, open source and has no account, ads or tracking.**
 | 🎮 **Gaming mode** | Buzu stays silent and out of the way while you play, with an optional FPS overlay. |
 | 🧠 **Memory (optional)** | “Remember that I prefer short answers.” Encrypted, local, and you can edit or delete it any time. |
 | 🔄 **Safe updates** | Buzu checks for new versions and installs one only when you click and its checksum matches. |
+
+## 🚀 Coming soon
+
+Ideas Buzu is growing into next. Plans can change; follow the [Releases page](https://github.com/Sevek7/Buzu/releases) to see what lands.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🎧 Meeting copilot</h3>
+      Buzu listens along to your meeting and writes a live transcript as people talk. When someone asks a question, he answers it on his own card so you're never caught off guard, then hands you a recap with action items. All on your PC.
+    </td>
+    <td width="50%" valign="top">
+      <h3>👉 Show me how</h3>
+      Ask “how do I…” and Buzu guides you through any app right on your screen, pointing at the buttons and writing the steps next to them.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🌍 Live captions and translation</h3>
+      Subtitles for any video or call, translated as it plays, without uploading a thing.
+    </td>
+    <td width="50%" valign="top">
+      <h3>📬 Inbox brief</h3>
+      Read-only email check where your local AI picks out the messages that matter and tells you in one line.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🤖 Do it for me</h3>
+      Multi-step tasks across your apps, like “collect these invoices into one PDF and email it”, always shown first and confirmed by you.
+    </td>
+    <td width="50%" valign="top">
+      <h3>🍎 Buzu for Mac</h3>
+      The same companion, island and voice assistant on macOS.
+    </td>
+  </tr>
+</table>
 
 ## 🎨 Make him yours
 
@@ -115,10 +174,6 @@ Buzu is **free, open source and has no account, ads or tracking.**
 
 Twelve outfits, your own colors and 26 expressions. Drag him out of the island to float anywhere, pick his size, and let him dance along to your music.
 
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/reactions/preview.png">
-  <img src="docs/media/reactions/preview.webp" alt="Buzu’s animated head with a big grin, heart eyes, surprise, a grumpy frown, sleep, and a sneeze" width="690">
-</picture>
 
 ## 📦 Install
 

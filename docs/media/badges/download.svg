@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="362" height="51" viewBox="0 0 362 51" role="img" aria-label="Download Buzu for Windows"><title>Download Buzu for Windows</title>
+<defs><linearGradient id="d" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2e2050"/><stop offset="1" stop-color="#140d26"/></linearGradient>
+<linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb347"/><stop offset="1" stop-color="#ff3d8b"/></linearGradient>
+<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity=".06"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<filter id="s" x="-10%" y="-20%" width="120%" height="160%"><feDropShadow dx="0" dy="2" stdDeviation="1.6" flood-color="#000" flood-opacity=".45"/></filter>
+<clipPath id="r"><rect width="356" height="44" rx="11"/></clipPath></defs>
+<g transform="translate(3 2)"><g filter="url(#s)"><rect width="356" height="44" rx="11" fill="url(#d)"/></g>
+<g clip-path="url(#r)"><rect x="197" width="159" height="44" fill="url(#a)"/><rect x="197" width="1" height="44" fill="#fff" fill-opacity=".25"/><rect width="356" height="44" fill="url(#g)"/></g>
+<rect x=".5" y=".5" width="355" height="43" rx="10.5" fill="none" stroke="#fff" stroke-opacity=".16"/>
+<svg x="16" y="11" width="22" height="22" viewBox="0 0 24 24"><path d="M12 3a1 1 0 0 1 1 1v9.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.4l3.3 3.3V4a1 1 0 0 1 1-1zM4 19a1 1 0 0 1 1 1h14a1 1 0 1 1 2 0 2 2 0 0 1-2 2H5a2 2 0 0 1-2-2 1 1 0 0 1 1-1z" fill="url(#a)"/></svg>
+<g font-family="Verdana,DejaVu Sans,Geneva,sans-serif" font-size="13" letter-spacing=".9" text-rendering="geometricPrecision"><text x="45" y="28.2" fill="#000" fill-opacity=".45">DOWNLOAD BUZU</text><text x="45" y="27" fill="#fff">DOWNLOAD BUZU</text><text x="214" y="28.2" fill="#000" fill-opacity=".45" font-weight="bold">FOR WINDOWS</text><text x="214" y="27" fill="#fff" font-weight="bold">FOR WINDOWS</text></g></g></svg>
