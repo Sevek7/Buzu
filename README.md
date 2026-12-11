@@ -73,6 +73,14 @@ Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>X</kbd> or say “Buzu, explain th
   <img src="docs/media/demo-explain.webp" alt="A calculus integral selected on screen while Buzu watches, and the island explaining the solution step by step" width="960">
 </p>
 
+### ✨ He writes on your screen
+
+Say “Buzu, write on the screen: …” and he writes your message in glowing light right over your desktop, then lets it fade away. Great for a reminder you can't miss or a little boost before a big moment.
+
+<p align="center">
+  <img src="docs/media/demo-write-on-screen.webp" alt="Buzu hears a request and writes Big meeting at 3. You've got this! in glowing light across the screen, then points at it" width="960">
+</p>
+
 ## ✨ Highlights
 
 <table>
