@@ -28,8 +28,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/buzu-tour-still.webp">
-    <img src="docs/media/buzu-tour.webp" alt="A tour of Buzu: the desktop companion, Hey Buzu, rich chat answers, the Dynamic Island, the smart taskbar, Explain this, private local AI and outfits" width="960">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/buzu-live-still.webp">
+    <img src="docs/media/buzu-live.webp" alt="Buzu waves, looks up as the Dynamic Island opens with music, weather and a timer, then sends hearts, above the Smart Taskbar" width="960">
   </picture>
 </p>
 
@@ -62,7 +62,7 @@ Buzu is **free, open source and has no account, ads or tracking.**
 Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>D</kbd> in any app and speak. Emails, chats, notes, documents: your words appear right where your cursor is, transcribed on your PC.
 
 <p align="center">
-  <img src="docs/media/demo-dictation.webp" alt="Buzu typing a spoken email into a New message window while the island shows Dictating" width="960">
+  <img src="docs/media/demo-dictation.webp" alt="The island shows Dictating while Buzu listens, then the spoken email appears in the message and Buzu waves" width="960">
 </p>
 
 ### 🧠 Explain anything, even hard math
@@ -70,7 +70,7 @@ Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>D</kbd> in any app and speak. Emai
 Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>X</kbd> or say “Buzu, explain this”, draw around a problem, a chart or an error, and Buzu walks you through it step by step.
 
 <p align="center">
-  <img src="docs/media/demo-explain.webp" alt="A calculus integral selected on screen and Buzu solving it step by step with integration by parts" width="960">
+  <img src="docs/media/demo-explain.webp" alt="A calculus integral selected on screen while Buzu watches, and the island explaining the solution step by step" width="960">
 </p>
 
 ## ✨ Highlights
