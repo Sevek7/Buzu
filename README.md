@@ -29,7 +29,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/buzu-live-still.webp">
-    <img src="docs/media/buzu-live.webp" alt="Buzu waves, looks up as the Dynamic Island opens with music, weather and a timer, then sends hearts, above the Smart Taskbar" width="960">
+    <img src="docs/media/buzu-live.webp" alt="Buzu waves, looks up as the Dynamic Island opens with music, weather and a timer, sends hearts, then watches the pointer glide over the Smart Taskbar" width="960">
   </picture>
 </p>
 
@@ -37,6 +37,7 @@
   <a href="#-see-it-in-action">In action</a> ·
   <a href="#-highlights">Highlights</a> ·
   <a href="#-and-a-lot-more">More features</a> ·
+  <a href="#-things-to-try">Things to try</a> ·
   <a href="#-coming-soon">Coming soon</a> ·
   <a href="#-install">Install</a> ·
   <a href="#-privacy">Privacy</a> ·
@@ -79,6 +80,14 @@ Say “Buzu, write on the screen: …” and he writes your message in glowing l
 
 <p align="center">
   <img src="docs/media/demo-write-on-screen.webp" alt="Buzu hears a request and writes Big meeting at 3. You've got this! in glowing light across the screen, then points at it" width="960">
+</p>
+
+### 🧭 A taskbar that feels alive
+
+Pinned apps that lift under your pointer, window previews, working modes for Everyday, Focus, Study and Gaming, plus audio, Wi-Fi and a clock in one glassy bar. It hides when you need room and slides back with one move.
+
+<p align="center">
+  <img src="docs/media/demo-taskbar.webp" alt="The pointer glides over the Smart Taskbar icons as they lift, then opens Dock tools and the Taskbar modes panel while Buzu watches" width="960">
 </p>
 
 ## ✨ Highlights
@@ -136,6 +145,25 @@ Say “Buzu, write on the screen: …” and he writes your message in glowing l
 | 🎮 **Gaming mode** | Buzu stays silent and out of the way while you play, with an optional FPS overlay. |
 | 🧠 **Memory (optional)** | “Remember that I prefer short answers.” Encrypted, local, and you can edit or delete it any time. |
 | 🔄 **Safe updates** | Buzu checks for new versions and installs one only when you click and its checksum matches. |
+
+## 🪄 Things to try
+
+Install Buzu, then try a few of these. Say “Hey Buzu” first, or press <kbd>Ctrl</kbd> + <kbd>`</kbd> to talk.
+
+| Say or press | What Buzu does |
+| --- | --- |
+| 🗣️ “Hey Buzu, set a timer for 10 minutes” | Starts a countdown on the island |
+| ⏰ “Buzu, remind me at 5 to call Ahmed” | Pops up at 5 with Snooze and Done |
+| ✨ “Buzu, write on the screen: You've got this!” | Writes it in glowing light across your screen |
+| 👀 “Buzu, explain this” or <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>X</kbd> | Lets you draw around anything and explains it |
+| ⌨️ <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>D</kbd> in any text box | Types what you say, right where you're writing |
+| 🎵 “Buzu, next song” or “pause the music” | Controls whatever is playing |
+| 🔊 “Buzu, turn the volume down” | Changes volume, brightness, mute or sleep |
+| 📄 “Buzu, summarize this” on a selected PDF | Reads it on your PC and gives you the key points |
+| 🗂️ “Buzu, organize my Downloads” | Sorts files into folders, after you confirm |
+| 🍅 “Buzu, start a focus session” | Starts a Pomodoro and keeps you on track |
+| 🎮 “Buzu, switch the taskbar to Gaming mode” | Swaps your pinned apps for your games and chat |
+| 💜 Drag him out of the island | Lets him float anywhere on your desktop and react to you |
 
 ## 🚀 Coming soon
 
