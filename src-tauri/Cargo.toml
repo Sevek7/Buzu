@@ -1,12 +1,20 @@
 [package]
 name = "buzu-desktop"
-version = "0.2.0"
+version = "0.3.0"
 license = "GPL-3.0-only"
 description = "Buzu desktop companion — Dynamic Island"
 edition = "2021"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+[features]
+# The trained "Buzu" wake word classifier is CC BY-NC-SA 4.0, so no installer
+# contains it: every build downloads the pinned file on first run (a build from
+# this source tree copies resources/wake/buzu.onnx instead). bundled-wake
+# compiles it in for private experiments only; never ship that build.
+default = []
+bundled-wake = []
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
@@ -30,9 +38,11 @@ windows-core = "=0.62.2"
 # "Hey Buzu" wake word: sherpa-onnx open-vocabulary keyword spotting (Apache-2.0).
 # Shared, delay-loaded DLLs so only the wake worker process ever loads them.
 sherpa-onnx = { version = "=2.0.3", default-features = false, features = ["shared"] }
+# Buzu's own wake word model runs through the same ONNX Runtime DLL, loaded at run time.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-22"] }
 bzip2 = "0.6"
 tar = { version = "0.4", default-features = false }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Accessibility", "Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_NetworkManagement_WiFi", "Win32_System_Power", "Win32_System_Shutdown", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_System_Com", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_StationsAndDesktops", "Win32_System_RemoteDesktop", "Win32_System_Performance", "Win32_System_LibraryLoader", "Win32_Security_Cryptography", "Win32_System_Memory", "Win32_System_JobObjects", "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_Storage_Packaging_Appx"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Accessibility", "Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_NetworkManagement_WiFi", "Win32_System_Power", "Win32_System_DataExchange", "Win32_System_Ole", "Win32_System_Shutdown", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_System_Com", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_StationsAndDesktops", "Win32_System_RemoteDesktop", "Win32_System_Performance", "Win32_System_LibraryLoader", "Win32_Security_Cryptography", "Win32_Security_Credentials", "Win32_System_Memory", "Win32_System_JobObjects", "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_Storage_Packaging_Appx"] }
 
 [profile.release]
 strip = true

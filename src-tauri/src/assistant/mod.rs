@@ -451,6 +451,9 @@ pub(crate) async fn run_from_chat(
                 "أنيّم الجهاز؟ أكد من الكارت اللي فوق الشات.",
             ));
         }
+        Operation::Clipboard => {
+            return crate::clipboard::voice(app, &request.text.to_lowercase()).await;
+        }
         Operation::Remind => {
             let delay = if request.time.trim().is_empty() {
                 u64::from(request.minutes.unwrap_or(0)) * 60_000

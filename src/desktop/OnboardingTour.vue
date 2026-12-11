@@ -122,7 +122,7 @@ onMounted(async()=>{
      <ul>
       <li><strong>AI Models</strong> sets up the local model (a one-time download you start) or a cloud key.</li>
       <li><strong>Voice &amp; Audio</strong> can turn on a voice shortcut such as <kbd>Ctrl + `</kbd>: speak, and I transcribe on this PC.</li>
-      <li><strong>Voice Assistant</strong> lets you say “Buzu” and ask me to handle files, or press <strong>Explain…</strong> in Chat and draw over anything on screen for me to explain.</li>
+      <li><strong>Voice Assistant</strong> lets you say “Buzu” and ask me to handle files, or press the <strong>Explain</strong> button (the scan icon in Chat, or Ctrl+Alt+X) and draw over anything on any screen for me to explain.</li>
      </ul>
      <p class="inline-note">Nothing downloads and the microphone stays off until you choose.</p>
      <div class="button-row"><button type="button" @click="open('models')">Open AI Models</button><button type="button" @click="open('voice')">Open Voice &amp; Audio</button></div>

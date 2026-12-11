@@ -3,6 +3,7 @@
 //! the microphone) and the existing voice path records the request with
 //! end-of-speech detection, transcribes it on this PC and sends it to chat.
 pub(crate) mod model;
+pub(crate) mod oww;
 pub mod worker;
 
 use serde::{Deserialize, Serialize};
@@ -217,7 +218,17 @@ impl Service {
             "revision": self.revision.load(Ordering::SeqCst),
             "error": *self.config_error.lock().unwrap(),
             "status": *self.status.lock().unwrap(),
+            // Buzu's own model is compiled in, so it is always there.
             "model": {
+                "name": oww::NAME,
+                "license": oww::LICENSE,
+                "source": oww::SOURCE,
+                "downloadSize": 0,
+                "installedSize": oww::bundled_size(),
+                "installed": true,
+            },
+            // Used only if Buzu's own model cannot start.
+            "fallback": {
                 "name": model::NAME,
                 "license": model::LICENSE,
                 "source": model::SOURCE,
@@ -229,7 +240,11 @@ impl Service {
             "prepareError": *self.prepare_error.lock().unwrap(),
             "downloadReceived": if downloading { self.download_received.load(Ordering::SeqCst) } else { 0 },
             "defaultDenyList": DEFAULT_DENY,
-            "attribution": include_str!("../../../licenses/sherpa-onnx-Apache-2.0.txt").lines().take(3).collect::<Vec<_>>().join("\n"),
+            "attribution": format!(
+                "{}\n\n{}",
+                include_str!("../../../licenses/Buzu-wake-word-NOTICE.txt").trim(),
+                include_str!("../../../licenses/sherpa-onnx-Apache-2.0.txt").lines().take(3).collect::<Vec<_>>().join("\n")
+            ),
         })
     }
 }
@@ -251,18 +266,16 @@ pub(crate) fn blocker(app: &AppHandle) -> Option<&'static str> {
     if s.config_error.lock().unwrap().is_some() {
         return Some("Review the voice assistant settings");
     }
-    if s.download.lock().unwrap().is_some() {
-        return Some("Preparing the wake word model");
-    }
-    if !model::present(&s.models) {
+    // Buzu's own wake word model is built in; the downloaded keyword spotter
+    // is only the fallback, so fetching it never holds listening back.
+    if !model::present(&s.models) && s.download.lock().unwrap().is_none() {
         ensure(app, false);
-        return Some("Preparing the wake word model");
     }
     let current = crate::snapshot(app);
     if current.settings.companion.privacy {
         return Some("Privacy Shield is on");
     }
-    if current.desktop.game_mode {
+    if current.desktop.gaming {
         return Some("Game mode");
     }
     if !current.visible {
@@ -643,6 +656,8 @@ pub(crate) fn ensure(app: &AppHandle, full: bool) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         prepare_model(&app, full, receiver).await;
+        let own = app.clone();
+        tauri::async_runtime::spawn(async move { prepare_own_model(&own).await });
         if let Some(s) = app.try_state::<Service>() {
             *s.download.lock().unwrap() = None;
             s.failures.store(0, Ordering::SeqCst);
@@ -651,6 +666,50 @@ pub(crate) fn ensure(app: &AppHandle, full: bool) {
         sync(&app);
         let _ = app.emit_to("dashboard", "wake-settings-changed", ());
     });
+}
+
+/// Store builds: fetch the trained "Buzu" classifier once. Until it arrives
+/// (or if it can't), the keyword spotter listens instead.
+/// The trained "Buzu" classifier is core: fetched on first run, and again if
+/// it goes missing or fails its checksum (1, 5, 30 minutes, then every 6 hours
+/// while Buzu runs). The keyword spotter listens until it arrives. A build
+/// from the source tree copies the local file instead.
+async fn prepare_own_model(app: &AppHandle) {
+    const RETRY: [u64; 4] = [60, 300, 1800, 21_600];
+    let mut attempt = 0;
+    loop {
+        let Some(s) = app.try_state::<Service>() else {
+            return;
+        };
+        let folder = s.models.clone();
+        let fine = tauri::async_runtime::spawn_blocking({
+            let folder = folder.clone();
+            move || oww::verified(&folder) || oww::copy_from_source(&folder)
+        })
+        .await
+        .unwrap_or(false);
+        if fine && attempt == 0 {
+            return;
+        }
+        let result = if fine {
+            Ok(())
+        } else {
+            let client = app.state::<crate::speech::Service>().client.clone();
+            oww::download(&client, &folder).await
+        };
+        match result {
+            Ok(()) => {
+                // Restart listening with the own model.
+                s.worker.lock().unwrap().take();
+                sync(app);
+                return;
+            }
+            Err(error) => crate::problem_report::warn("wake", error),
+        }
+        let wait = RETRY[attempt.min(RETRY.len() - 1)];
+        attempt += 1;
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+    }
 }
 
 async fn prepare_model(app: &AppHandle, full: bool, mut cancel: watch::Receiver<bool>) {

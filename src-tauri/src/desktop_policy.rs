@@ -58,6 +58,9 @@ pub struct DesktopPreferences {
     pub quick_pass: bool,
     pub fullscreen_peek: bool,
     pub auto_game_mode: bool,
+    /// Extra games (program names such as `game.exe`) that turn on game mode
+    /// when they fill a screen, besides Steam and games Windows recognizes.
+    pub game_apps: Vec<String>,
     pub game_performance: bool,
     pub game_metrics: GameMetrics,
     pub game_overlay_position: Option<OverlayPosition>,
@@ -78,6 +81,7 @@ impl Default for DesktopPreferences {
             quick_pass: true,
             fullscreen_peek: true,
             auto_game_mode: true,
+            game_apps: Vec::new(),
             game_performance: false,
             game_metrics: GameMetrics::default(),
             game_overlay_position: None,
@@ -183,6 +187,15 @@ impl DesktopPreferences {
             p.y = unit(p.y);
             true
         });
+        let mut games = Vec::new();
+        for app in &self.game_apps {
+            if let Some(id) = app_id(app) {
+                if !games.contains(&id) && games.len() < 50 {
+                    games.push(id);
+                }
+            }
+        }
+        self.game_apps = games;
         self.zones.truncate(8);
         if let Some(position) = self.game_overlay_position.as_mut() {
             position.x = unit(position.x);
@@ -258,6 +271,9 @@ pub struct RuntimeView {
     pub reason: String,
     pub observing: bool,
     pub game_mode: bool,
+    /// A game is running in front (Buzu may be in the tray or shown on request):
+    /// his sounds, voice, bubbles, wake word and taskbar stay out of the way.
+    pub gaming: bool,
 }
 impl Default for RuntimeView {
     fn default() -> Self {
@@ -275,6 +291,7 @@ impl Default for RuntimeView {
             reason: "Your saved placement".into(),
             observing: false,
             game_mode: false,
+            gaming: false,
         }
     }
 }
@@ -381,6 +398,7 @@ impl Runtime {
             .into(),
             observing,
             game_mode: false,
+            gaming: false,
         }
     }
     pub fn context(&mut self, app: Option<String>, rect: Option<Rect>, fullscreen: bool) {

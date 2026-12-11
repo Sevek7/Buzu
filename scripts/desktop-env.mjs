@@ -45,6 +45,9 @@ if(action==='check'||action==='test'){
  npm(['run','typecheck']);
  run('cargo',['fmt','--manifest-path','src-tauri/Cargo.toml','--check']);
  run('cargo',['check','--locked','--manifest-path','src-tauri/Cargo.toml']);
+ // The private experiment build with the wake word compiled in must still compile
+ // (the public source leaves that model out, so only when it is present).
+ if(existsSync(join(root,'src-tauri','resources','wake','buzu.onnx')))run('cargo',['check','--locked','--features','bundled-wake','--manifest-path','src-tauri/Cargo.toml']);
 }
 if(action==='test'){
  npm(['test','--','--maxWorkers=2']);
@@ -58,7 +61,7 @@ if(action==='installer'){
  npm(['exec','--','tauri','build','--config','src-tauri/tauri.installer.conf.json','--','--locked']);
  const {productName,version}=JSON.parse(readFileSync(join(root,'src-tauri','tauri.conf.json'),'utf8'));
  const directory=join(target,'release','bundle','nsis');
- const installers=readdirSync(directory).filter(name=>name.startsWith(`${productName}_${version}_`)&&name.endsWith('-setup.exe'));
+ const installers=readdirSync(directory).filter(name=>name.startsWith(`${productName}_${version}_`)&&name.endsWith('_x64-setup.exe'));
  if(!installers.length)throw Error('The Windows build did not produce an NSIS installer');
  for(const name of installers){
   const path=join(directory,name);

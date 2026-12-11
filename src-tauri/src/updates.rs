@@ -673,9 +673,7 @@ pub(crate) fn start(app: AppHandle) {
                 _ = service.wake.notified() => continue,
             }
             let snapshot = crate::snapshot(&app);
-            if snapshot.settings.companion.privacy
-                || snapshot.desktop.game_mode
-                || snapshot.suspended
+            if snapshot.settings.companion.privacy || snapshot.desktop.gaming || snapshot.suspended
             {
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_millis(DEFER_MS)) => {}

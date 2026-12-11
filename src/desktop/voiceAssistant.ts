@@ -5,6 +5,7 @@ export interface WakeStatus{enabled:boolean;listening:boolean;reason:string;erro
 export interface WakeSettings{
  config:WakeConfig;revision:number;error:string|null;status:WakeStatus;
  model:{name:string;license:string;source:string;downloadSize:number;installedSize:number;installed:boolean};
+ fallback:{name:string;license:string;source:string;downloadSize:number;installedSize:number;installed:boolean};
  downloading:boolean;downloadReceived:number;prepareError:string|null;defaultDenyList:string[];attribution:string;
 }
 export const sensitivityOptions:{value:WakeSensitivity;label:string;help:string}[]=[

@@ -17,7 +17,7 @@ onMounted(load);
   <template v-if="state&&draft">
    <label>Provider<select :value="choice" :disabled="busy" @change="select(($event.target as HTMLSelectElement).value)"><option v-for="(name,id) in providerNames" :key="id" :value="id">{{name}}</option></select></label>
    <LocalModels v-if="local" :selected-model="state.selected==='local'?state.profiles.find(p=>p.id==='local')?.model:undefined" @selected="load"/>
-   <p v-if="local" class="model-note">The model unloads after each reply. Advanced connection settings are below.</p>
+   <p v-if="local" class="model-note">The model stays loaded between replies so answers start quickly, until Local AI sleep in Performance frees it. Advanced connection settings are below.</p>
    <label>Model ID<input v-model.trim="draft.model" :disabled="busy" maxlength="160" :placeholder="local?'qwen3.5:4b':'Enter a model ID available to your account'" autocomplete="off"></label>
    <label v-if="local||choice==='compatible'">{{local?'Ollama address':'API base URL'}}<input v-model.trim="draft.endpoint" :disabled="busy" type="url" autocomplete="off" placeholder="https://provider.example/v1" @input="draft.cloudConsent=false"></label>
    <template v-if="!local">

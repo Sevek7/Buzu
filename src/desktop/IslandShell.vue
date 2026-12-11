@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {checkinBubble} from './checkin';
 import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,watch} from 'vue';
 import {invoke} from '@tauri-apps/api/core';
 import {listen,type UnlistenFn} from '@tauri-apps/api/event';
@@ -24,6 +25,9 @@ import {voiceGroup} from '../audio/recordedVoices';
 import {IslandEntrance,type EntrancePhase} from './islandEntrance';
 import IslandArrivalArt from './IslandArrivalArt.vue';
 import ChatPanel from '../chat/ChatPanel.vue';
+import {voiceReplyMs,voiceReplyView,type VoiceReply} from './voiceReply';
+import IslandInbox from './IslandInbox.vue';
+import {NOTICE_LINGER_MS,newestNoticeId,previewDelay,readSeenNotice,seenNoticeKey,unreadBadge,unseenGlow,writeSeenNotice} from './islandInbox';
 import AssistantCard from './AssistantCard.vue';
 import { updateContext, useContext, type Inbox, type NoticeBanner } from './contextClient';
 import SpeechPanel from '../speech/SpeechPanel.vue';
@@ -34,6 +38,7 @@ import {MoodActing,decideMood,nextMoodBoundary} from './mood';
 import {greetingText} from './greeting';
 import IslandWidgets from './IslandWidgets.vue';
 import IslandMacros from './IslandMacros.vue';
+import IslandClipboard from './IslandClipboard.vue';
 import {homeNow} from './islandHome';
 import {finishDelay,weatherMood,type WidgetState,type WidgetWeather} from './widgets';
 import {idlePomodoro,nudgeText,type PomodoroNudge,type PomodoroView} from './pomodoro';
@@ -54,7 +59,7 @@ const entrancePhase=ref<EntrancePhase>(islandOnly?'done':'pending');
 const entranceLocked=computed(()=>entrancePhase.value!=='done');
 const cinematicEntrance=ref(false);
 const chatBusy=ref(false);
-const speechState=ref(emptySpeech()),voiceDraft=ref<{id:string;text:string;send?:boolean}|null>(null);
+const speechState=ref(emptySpeech()),voiceDraft=ref<{id:string;text:string;send?:boolean;explain?:boolean}|null>(null);
 const speechActive=computed(()=>speechBusy(speechState.value));
 let speechVersion=0;
 let claimingVoice=0;
@@ -92,7 +97,7 @@ function wakeCue(sound:boolean){
  if(islandOnly)return;
  conversationActing.interrupt();
  character.value?.moodCue('curious',1,false);
- if(sound&&!settings.value.muted&&settings.value.island.volume>0)interfaceSounds.play('ready',true,settings.value.island.volume/100);
+ if(sound&&!silent.value&&settings.value.island.volume>0)interfaceSounds.play('ready',true,settings.value.island.volume/100);
 }
 let entranceStarted=0,entranceBeat=0,nativeEntrance=false,entranceRelease:Promise<void>|null=null;
 let entranceViewportWidth=0,entranceViewportHeight=0;
@@ -111,9 +116,9 @@ const entrance=new IslandEntrance(phase=>{
 });
 const character=ref<InstanceType<typeof FlameCharacter>>(),controller=shallowRef<AnimationController>();
 const surface=ref<HTMLElement>(),compactButton=ref<HTMLButtonElement>();
-const expression=ref<FlameExpression>('neutral'),request=ref(0),tab=ref<'home'|'chat'|'mic'|'settings'>('home');
+const expression=ref<FlameExpression>('neutral'),request=ref(0),tab=ref<'home'|'chat'|'mic'|'clipboard'|'settings'|'inbox'|'answer'>('home');
 const cleanups:UnlistenFn[]=[];
-const settings=computed(()=>snapshot.value.settings),expanded=computed(()=>snapshot.value.expanded&&!floating.value),privacy=computed(()=>settings.value.companion.privacy);
+const settings=computed(()=>snapshot.value.settings),gaming=computed(()=>!!snapshot.value.desktop.gaming),silent=computed(()=>settings.value.muted||gaming.value),expanded=computed(()=>snapshot.value.expanded&&!floating.value),privacy=computed(()=>settings.value.companion.privacy);
 const layout=computed(()=>snapshot.value.desktop),floating=computed(()=>!islandOnly&&layout.value.mode==='floating');
 const peeked=computed(()=>snapshot.value.peeked&&!floating.value);
 const homeContent=ref<HTMLElement>(),homeHeight=ref<number>();
@@ -174,7 +179,7 @@ const panel=new IslandInteraction(value=>{void openPanel(value);},()=>expanded.v
 let lifecyclePaused:boolean|undefined;
 function applyLifecycle(){const c=controller.value,next=shouldPauseDesktop(snapshot.value)||peeked.value;if(c&&next!==lifecyclePaused){lifecyclePaused=next;next?c.pause():c.resume();}}
 function controllerReady(value:AnimationController){controller.value=value;lifecyclePaused=undefined;applyLifecycle();}
-const conversationActing=new ConversationActing({apply:cue=>character.value?.conversationCue(cue)??false,clear:()=>character.value?.clearConversation(),now:()=>performance.now()/1000,canAct:()=>!speechActive.value&&!islandOnly&&entrancePhase.value==='done'&&!shouldPauseDesktop(snapshot.value)&&!peeked.value&&!privacy.value,canSound:()=>!settings.value.muted&&settings.value.island.volume>0&&!speaking.value,personality:()=>settings.value.companion.personality});
+const conversationActing=new ConversationActing({apply:cue=>character.value?.conversationCue(cue)??false,clear:()=>character.value?.clearConversation(),now:()=>performance.now()/1000,canAct:()=>!speechActive.value&&!islandOnly&&entrancePhase.value==='done'&&!shouldPauseDesktop(snapshot.value)&&!peeked.value&&!privacy.value,canSound:()=>!silent.value&&settings.value.island.volume>0&&!speaking.value,personality:()=>settings.value.companion.personality});
 function conversationInterrupted(name:FlameExpression|null){if(name)conversationActing.interrupt();}
 // Resting mood: local time plus Windows power events already in the snapshot.
 // One one-shot timer waits for the next mood boundary; no polling.
@@ -187,7 +192,7 @@ const widgetState=ref<WidgetState>({location:null,countdown:null}),lastWeather=r
 const moodWeather=computed(()=>settings.value.companion.widgetWeather&&widgetState.value.location?weatherMood(lastWeather.value):null);
 const moodDecision=computed(()=>decideMood({enabled:settings.value.companion.mood,hour:moodHour.value,onBattery:snapshot.value.onBattery,batteryPercent:snapshot.value.batteryPercent??null,weather:moodWeather.value}));
 const moodActing=new MoodActing({setIdle:value=>{restingMood.value=value;},apply:(name,strength,voice)=>character.value?.moodCue(name,strength,voice)??false,
- now:()=>performance.now()/1000,canAct:()=>moodAllowed.value,canSound:()=>!settings.value.muted&&!privacy.value&&settings.value.island.volume>0,
+ now:()=>performance.now()/1000,canAct:()=>moodAllowed.value,canSound:()=>!silent.value&&!privacy.value&&settings.value.island.volume>0,
  reducedMotion:()=>settings.value.companion.reducedMotion||motionPreference.matches,personality:()=>settings.value.companion.personality});
 function scheduleMoodClock(){
  clearTimeout(moodTimer);moodTimer=undefined;moodHour.value=new Date().getHours();
@@ -202,7 +207,7 @@ watch(moodAllowed,allowed=>{if(allowed)scheduleMoodClock();else moodActing.suspe
 // Sign-in greeting: on launch (after the entrance) and on Windows logon/unlock
 // events. Native code owns the 30-minute cooldown and the yearly birthday wish.
 const greeting=ref('');let greetingTimer:ReturnType<typeof setTimeout>|undefined,launchGreeted=false,greetingPending=false;
-const greetAllowed=()=>native&&!disposed&&!islandOnly&&ready.value&&entrancePhase.value==='done'&&settings.value.companion.greet
+const greetAllowed=()=>native&&!disposed&&!islandOnly&&ready.value&&entrancePhase.value==='done'&&!gaming.value&&settings.value.companion.greet
  && !privacy.value&&!peeked.value&&snapshot.value.visible&&!shouldPauseDesktop(snapshot.value)&&!speechActive.value;
 function clearGreeting(){clearTimeout(greetingTimer);greetingTimer=undefined;greeting.value='';whatsNewBubble=false;}
 async function greet(){
@@ -275,7 +280,7 @@ async function finishCountdown(){
   if(!await invoke<boolean>('widgets_finish_countdown',{targetMs:countdown.targetMs}))return;
   showBubble(privacy.value?'Time’s up!':`${countdown.label} · time’s up!`,8000);
   if(privacy.value||peeked.value||shouldPauseDesktop(snapshot.value))return;
-  const voice=settings.value.companion.personality!=='quiet'&&!settings.value.muted&&settings.value.island.volume>0;
+  const voice=settings.value.companion.personality!=='quiet'&&!silent.value&&settings.value.island.volume>0;
   character.value?.moodCue('excited',1,voice);
  }catch(cause){if(!disposed)error.value=String(cause);}
 }
@@ -290,7 +295,7 @@ function pomodoroNudge(nudge:PomodoroNudge){
  conversationActing.interrupt();
  character.value?.moodCue(nudge.kind==='break'?'happy':'curious',1,false);
  const companion=settings.value.companion;
- if(companion.personality!=='quiet'&&!settings.value.muted&&settings.value.island.volume>0)interfaceSounds.play('open',true,settings.value.island.volume/100);
+ if(companion.personality!=='quiet'&&!silent.value&&settings.value.island.volume>0)interfaceSounds.play('open',true,settings.value.island.volume/100);
 }
 function notificationArrived(reaction:NotifyReaction){
  if(!reactionAllowed()||chatBusy.value)return;
@@ -302,10 +307,11 @@ function reminderDue(title:string){
  if(!reactionAllowed())return;
  showBubble(`⏰ ${title}`,10000);
  conversationActing.interrupt();
- const voice=settings.value.companion.personality!=='quiet'&&!settings.value.muted&&settings.value.island.volume>0;
+ const voice=settings.value.companion.personality!=='quiet'&&!silent.value&&settings.value.island.volume>0;
  character.value?.moodCue('surprised',1,voice);
 }
-function showBubble(text:string,ms:number){clearGreeting();greeting.value=text;greetingTimer=setTimeout(clearGreeting,ms);}
+// Bubbles wait out games: nothing pops up over the player.
+function showBubble(text:string,ms:number){if(gaming.value)return;clearGreeting();greeting.value=text;greetingTimer=setTimeout(clearGreeting,ms);}
 watch(()=>privacy.value||peeked.value||!snapshot.value.visible||shouldPauseDesktop(snapshot.value),hidden=>{if(hidden)clearGreeting();});
 async function command(name:string,args?:Record<string,unknown>){try{if(native)await invoke(name,args);}catch(cause){if(!disposed)error.value=String(cause);}}
 function releaseEntrance(){
@@ -355,7 +361,7 @@ function arrivalStatus(status:AnimationStatus){
  if(beat>=4&&entranceVoiceBusy)return;
  if(beat<=entranceBeat)return;entranceBeat=beat;
  const c=controller.value;
- if(beat===1){if(!settings.value.muted&&!privacy.value&&settings.value.island.volume>0)character.value?.auditionVoice('startup_welcome');c.lookAt(-.35,.02);c.setHeadRotation({yaw:-7,pitch:0,roll:-3});}
+ if(beat===1){if(!silent.value&&!privacy.value&&settings.value.island.volume>0)character.value?.auditionVoice('startup_welcome');c.lookAt(-.35,.02);c.setHeadRotation({yaw:-7,pitch:0,roll:-3});}
  else if(beat===2){c.lookAt(.5,.03);c.setHeadRotation({yaw:10,pitch:0,roll:3});}
  else if(beat===3){c.lookAt(.2,0);c.setHeadRotation({yaw:2,pitch:-4,roll:-2});}
  else if(beat===4){c.lookAt(0,0);c.setHeadRotation({yaw:0,pitch:0,roll:0});character.value?.entrancePose('proud');}
@@ -377,14 +383,16 @@ function queueSurface(force=false){if(disposed||entrancePhase.value==='playing')
 async function sendSurface(){
  if(disposed||entrancePhase.value==='playing'||!surface.value||!ready.value||surfacePending||!surfaceDirty)return;
  surfaceDirty=false;const rect=surface.value.getBoundingClientRect(),radius=parseFloat(getComputedStyle(surface.value).borderTopLeftRadius)||0;
- const key=`${rect.width.toFixed(2)},${rect.height.toFixed(2)},${radius.toFixed(2)}`;
+ const glow=glowShown.value;
+ const key=`${rect.width.toFixed(2)},${rect.height.toFixed(2)},${radius.toFixed(2)},${glow}`;
  if(key===previousSurface)return;previousSurface=key;if(!native)return;
- surfacePending=true;await command('desktop_surface',{width:rect.width,height:rect.height,radius,revision:snapshot.value.panelRevision});surfacePending=false;
+ surfacePending=true;await command('desktop_surface',{width:rect.width,height:rect.height,radius,revision:snapshot.value.panelRevision,glow});surfacePending=false;
  if(surfaceDirty&&!disposed)queueSurface();
 }
 function chooseTab(value:typeof tab.value){if(entranceLocked.value)return;tab.value=value;panel.lock(value!=='home');void character.value?.unlockVoice();}
 watch(chatBusy,busy=>{if(!busy&&wakeFeedback.chat('idle'))syncWake();});
-watch(()=>settings.value.muted||privacy.value?0:settings.value.island.volume/100,value=>{spoken?.setVolume(value);if(value===0&&speaking.value)stopSpeaking();},{immediate:true});
+watch(gaming,on=>{if(on)clearGreeting();});
+watch(()=>silent.value||privacy.value?0:settings.value.island.volume/100,value=>{spoken?.setVolume(value);if(value===0&&speaking.value)stopSpeaking();},{immediate:true});
 // Opening Chat or Voice loads the local model ahead of the first message.
 // Native code checks the selected provider, privacy and visibility.
 let lastWarm=-Infinity;
@@ -393,6 +401,38 @@ watch([tab,expanded],([value,open])=>{
  const now=performance.now();if(now-lastWarm<60_000)return;lastWarm=now;
  void invoke('chat_prepare_local').catch(()=>{});
 });
+const voiceReply=ref<VoiceReply|null>(null),chatTarget=ref<{id:string}>(),answerSaved=ref(false);
+let voiceMoved=false,answerTimer:ReturnType<typeof setTimeout>|undefined;
+function clearAnswer(){clearTimeout(answerTimer);answerTimer=undefined;}
+/** Where a voice answer shows: a bubble, the island's answer card, or the chat. */
+function onVoiceReply(reply:VoiceReply){
+ if(disposed||privacy.value)return;
+ voiceReply.value=reply;
+ const view=voiceReplyView(reply.answer);
+ if(!voiceMoved&&(view==='chat'||reply.done&&reply.failed)){
+  // Long, structured or failed: the chat shows it as it streams.
+  voiceMoved=true;clearAnswer();chooseTab('chat');if(!expanded.value)void openPanel(true);return;
+ }
+ if(!reply.done||voiceMoved)return;
+ voiceReply.value=null;
+ const answer=reply.answer.trim();
+ if(!answer||reply.failed)return;
+ if(view==='bubble'&&!expanded.value){showBubble(answer,voiceReplyMs(answer));return;}
+ answerSaved.value=false;answerCard.value={...reply,answer};clearAnswer();
+ if(!expanded.value||tab.value==='home'||tab.value==='answer'){chooseTab('answer');if(!expanded.value)void openPanel(true);}
+ // Instant answers are not saved as chats: only saved ones offer Open in chat.
+ void invoke('chat_read',{id:reply.conversationId}).then(()=>{if(answerCard.value?.conversationId===reply.conversationId)answerSaved.value=true;}).catch(()=>{});
+ answerTimer=setTimeout(closeAnswer,voiceReplyMs(answer));
+}
+const answerCard=ref<VoiceReply|null>(null);
+function closeAnswer(){
+ clearAnswer();
+ // Leave it open while the pointer or keyboard is on the island.
+ if(tab.value==='answer'&&expanded.value&&(surface.value?.matches(':hover')||surface.value?.contains(document.activeElement))){answerTimer=setTimeout(closeAnswer,3000);return;}
+ if(tab.value==='answer'){void openPanel(false);chooseTab('home');}
+ answerCard.value=null;
+}
+function openAnswerInChat(){const id=answerCard.value?.conversationId;clearAnswer();answerCard.value=null;if(id)chatTarget.value={id};chooseTab('chat');}
 async function voiceToChat(text:string){if(chatBusy.value||privacy.value)return;voiceDraft.value={id:crypto.randomUUID(),text};chooseTab('chat');await nextTick();await command('speech_cancel');}
 async function claimShortcutMessage(state:SpeechStatus){
  if(!native||disposed||privacy.value||state.phase!=='ready'||!state.sendRequested||claimingVoice===state.id)return;
@@ -400,10 +440,13 @@ async function claimShortcutMessage(state:SpeechStatus){
  try{
   const text=await invoke<string|null>('speech_take_hotkey',{id:state.id});
   if(!text||disposed||privacy.value||shouldPauseDesktop(snapshot.value))return;
+  // The reply runs in the hidden chat; the island shows short answers itself
+  // and opens the chat only for long or structured ones (onVoiceReply).
   voiceDraft.value={id:crypto.randomUUID(),text,send:true};
+  voiceReply.value={conversationId:'',question:text,answer:'',done:false,failed:false};voiceMoved=false;
+  // A request the chat refused (busy, no model) never starts: drop the pill.
+  setTimeout(()=>{if(!chatBusy.value&&voiceReply.value?.question===text&&!voiceReply.value.answer)voiceReply.value=null;},8000);
   if(wakeFeedback.sending())syncWake();
-  chooseTab('chat');
-  if(!expanded.value)void openPanel(true);
  }catch(cause){if(!disposed)error.value=String(cause);}
  finally{if(claimingVoice===state.id)claimingVoice=0;}
 }
@@ -421,6 +464,9 @@ async function expandChat(id?: string) {
 }
 async function noticeAction(action:'snooze'|'dismiss'|'read',id:number){
  try{await updateContext({action,id});}catch(cause){if(!disposed)error.value=String(cause);}
+}
+async function noticeAll(action:'readAll'|'clearAll'){
+ try{await updateContext({action});}catch(cause){if(!disposed)error.value=String(cause);}
 }
 function peek(){if(native)void command('desktop_peek',{peeked:true});else session.accept({...snapshot.value,peeked:true,expanded:false,panelRevision:snapshot.value.panelRevision+1});}
 function revealPeek(){
@@ -453,33 +499,51 @@ const noticeAllowed=computed(()=>documentVisible.value&&!entranceLocked.value&&!
  && !peeked.value&&!privacy.value&&!shouldPauseDesktop(snapshot.value)&&!speechActive.value
  && speechState.value.phase!=='ready'&&!chatBusy.value&&inbox.value?.attention===true);
 const incomingNotice=computed(()=>inbox.value?.banner);
-let seenNoticeDeadline=0;
-watch([()=>incomingNotice.value?.expiresAt,noticeAllowed],([deadline,allowed],_previous,onCleanup)=>{
- compactNotice.value=undefined;
+let seenNoticeDeadline=0,noticeTimer:ReturnType<typeof setTimeout>|undefined;
+// A new notification widens the collapsed island for a short preview, then it
+// shrinks back. The pointer resting on the preview holds it open.
+const noticeHovered=ref(false);
+function hideNoticeAfter(delay:number){
+ clearTimeout(noticeTimer);
+ noticeTimer=setTimeout(()=>{if(!noticeHovered.value)compactNotice.value=undefined;},delay);
+}
+function noticeLeave(){noticeHovered.value=false;if(compactNotice.value)hideNoticeAfter(NOTICE_LINGER_MS);}
+watch(noticeAllowed,allowed=>{if(!allowed){clearTimeout(noticeTimer);compactNotice.value=undefined;}});
+watch(()=>incomingNotice.value?.expiresAt,deadline=>{
  const notice=incomingNotice.value;
  if(!deadline||!notice||deadline<=seenNoticeDeadline)return;
  seenNoticeDeadline=deadline;
- const remaining=deadline-Date.now();
- if(!allowed||remaining<=0)return;
- compactNotice.value=notice;
- const timer=setTimeout(()=>{compactNotice.value=undefined;},remaining);
- onCleanup(()=>clearTimeout(timer));
+ const delay=previewDelay(deadline);
+ if(!noticeAllowed.value||delay<=0)return;
+ compactNotice.value=notice;hideNoticeAfter(delay);
 });
 // The one item the Home "Now" line shows; hidden when nothing is unread.
 const now=computed(()=>privacy.value?null:homeNow(inbox.value));
 const unread=computed(()=>!privacy.value&&inbox.value?.attention?inbox.value.unread:0);
+// The soft outer glow: unread notifications that came after the bell panel was
+// last opened. Opening the panel (or reading them) clears it.
+const seenNotice=ref(readSeenNotice());
+const unseen=computed(()=>unseenGlow(inbox.value,seenNotice.value,privacy.value));
+const glowShown=computed(()=>unseen.value&&!expanded.value&&!floating.value&&!peeked.value&&!wakeActive.value&&entrancePhase.value==='done');
+watch([()=>expanded.value&&tab.value==='inbox',()=>newestNoticeId(inbox.value)],([open,newest])=>{
+ if(open&&newest>seenNotice.value){seenNotice.value=newest;writeSeenNotice(newest);}
+},{immediate:true});
+watch(glowShown,()=>queueSurface(true));
+function seenElsewhere(event:StorageEvent){if(event.key===seenNoticeKey)seenNotice.value=readSeenNotice();}
 function activateCompact(){
  if(whatsNewBubble&&greeting.value){clearGreeting();void command('desktop_dashboard',{section:'whats-new'});return;}
- if(compactNotice.value){chooseTab('home');void openPanel(true,true);}
+ if(compactNotice.value||unseen.value){chooseTab('inbox');void openPanel(true,true);}
  else panel.click();
 }
 const caption=computed(()=>{
  if(wakeActive.value)return wakeText[wakePhase.value];
+ if(!privacy.value&&speechActive.value&&speechState.value.dictation)return speechState.value.phase==='recording'?`Dictating · ${speechState.value.seconds}s · pause to finish`:speechState.value.phase==='processing'?'Typing what you said…':'Preparing dictation…';
  if(!privacy.value&&speechActive.value)return speechState.value.phase==='recording'?`Listening · ${speechState.value.seconds}s`:speechState.value.phase==='processing'?'Transcribing…':'Preparing voice…';
  if(!privacy.value&&speechState.value.phase==='ready')return 'Voice message ready';
  if(privacy.value)return 'Privacy Shield on';
  if(compactNotice.value)return compactNotice.value.title;
  if(greeting.value)return greeting.value;
+ if(!privacy.value&&voiceReply.value&&!voiceMoved&&voiceReply.value.question)return voiceReply.value.answer?'Answering…':'Thinking…';
  if(mediaCaption.value)return mediaTitle.value||'Now playing';
  switch(settings.value.companion.card){case 'clock':return clock.value;case 'status':return snapshot.value.paused?'Animation paused':settings.value.muted?'Sound muted':'';default:return '';}
 });
@@ -490,11 +554,11 @@ const mediaCaption=computed(()=>!privacy.value&&!speechActive.value&&speechState
 // island width and two lines, so the message itself is readable.
 const compactMode=computed(()=>wakeActive.value?'listening':compactNotice.value?'notice':mediaCaption.value?'media':greeting.value&&caption.value===greeting.value?'bubble':caption.value?'status':'idle');
 watch(snapshot,(value,previous)=>{
- if(value.settings.companion.privacy){voiceDraft.value=null;speechState.value=emptySpeech();}
+ if(value.settings.companion.privacy){voiceDraft.value=null;voiceReply.value=null;answerCard.value=null;clearAnswer();speechState.value=emptySpeech();}
  if(value.settings.companion.privacy||shouldPauseDesktop(value)||value.peeked){conversationActing.reset();if(wakeFeedback.reset())syncWake();}
  if(entrancePhase.value==='playing'&&(!value.visible||value.suspended||value.paused||value.peeked||value.expanded||value.settings.companion.privacy||value.settings.companion.reducedMotion||value.desktop.mode!==previous.desktop.mode||value.settings.island.width!==previous.settings.island.width))finishArrival();
- if(ready.value&&value.peeked!==previous.peeked&&!value.desktop.autoPeek&&!previous.desktop.autoPeek&&!value.desktop.reason.startsWith('Full-screen')&&!previous.desktop.reason.startsWith('Full-screen'))interfaceSounds.play(value.peeked?'close':'open',value.settings.companion.interfaceSounds&&!value.settings.muted&&!value.settings.companion.privacy&&value.visible&&!value.suspended,value.settings.island.volume/100);
- if(!value.settings.companion.interfaceSounds||value.settings.muted||value.settings.companion.privacy||!value.visible||value.suspended)interfaceSounds.stop();
+ if(ready.value&&value.peeked!==previous.peeked&&!value.desktop.autoPeek&&!previous.desktop.autoPeek&&!value.desktop.reason.startsWith('Full-screen')&&!previous.desktop.reason.startsWith('Full-screen'))interfaceSounds.play(value.peeked?'close':'open',value.settings.companion.interfaceSounds&&!value.settings.muted&&!value.desktop.gaming&&!value.settings.companion.privacy&&value.visible&&!value.suspended,value.settings.island.volume/100);
+ if(!value.settings.companion.interfaceSounds||value.settings.muted||value.desktop.gaming||value.settings.companion.privacy||!value.visible||value.suspended)interfaceSounds.stop();
  if(!value.peeked||!value.visible||value.suspended){clearTimeout(revealTimer);revealingPeek.value=false;}
  applyLifecycle();if(value.settings.island.activation!==previous.settings.island.activation)panel.configure(value.settings.island.activation);
  if(value.desktop.mode!==previous.desktop.mode)panel.changed();
@@ -504,13 +568,14 @@ watch(snapshot,(value,previous)=>{
  if(value.settings.companion.card!==previous.settings.companion.card||value.settings.companion.privacy!==previous.settings.companion.privacy||value.visible!==previous.visible||value.peeked!==previous.peeked||value.suspended!==previous.suspended)updateClock();
 });
 onMounted(async()=>{
- window.addEventListener('keydown',keydown);window.addEventListener('blur',blurred);window.addEventListener('resize',resized);
+ window.addEventListener('keydown',keydown);window.addEventListener('blur',blurred);window.addEventListener('resize',resized);window.addEventListener('storage',seenElsewhere);
  for(const type of ['pointerdown','click','dblclick','contextmenu'])window.addEventListener(type,guardOpeningInput,true);
  document.addEventListener('visibilitychange',arrivalVisibility);motionPreference.addEventListener('change',arrivalMotion);
  if(surface.value){observer=new ResizeObserver(()=>queueSurface());observer.observe(surface.value);}
  if(native){
   const results=await Promise.allSettled([
-   listen<'settings'|'mic'>('desktop-tab',e=>{if(!disposed)chooseTab(e.payload);}),
+   listen<'settings'|'mic'|'clipboard'>('desktop-tab',e=>{if(!disposed)chooseTab(e.payload);}),
+   listen('clipboard-first',()=>{if(!disposed&&!privacy.value)showBubble('I keep your clipboard history now: on this PC only, encrypted. Settings → Privacy & Data to change it.',9000);}),
    listen<SpeechStatus>('speech-state',e=>{if(!disposed){speechVersion++;speechState.value=e.payload;if(wakeFeedback.speech(e.payload))syncWake();}}),
    listen<number>('speech-level',e=>{wakeLevel(e.payload);}),
    listen('speech-silent',()=>{if(!disposed&&!privacy.value&&wakeFeedback.silent())syncWake();}),
@@ -532,6 +597,10 @@ onMounted(async()=>{
    listen('profile-greet',()=>{if(!disposed&&!islandOnly)void greet();}),
    listen<SpokenEvent>('tts-reply',e=>{if(!disposed)spoken?.accept(e.payload);}),
    listen('tts-stop',()=>{spoken?.stop();}),
+   // Check-ins: one short bubble, only when native decided there's a reason.
+   listen<{kind:string;text:string}>('buzu-checkin',e=>{if(!disposed&&!privacy.value&&!islandOnly)showBubble(checkinBubble(e.payload.text),10000);}),
+   // The Explain this shortcut: open Chat and start Explain this… (draw an area).
+   listen('explain-request',()=>{if(disposed||privacy.value||chatBusy.value||speechActive.value)return;voiceDraft.value={id:crypto.randomUUID(),text:'',explain:true};chooseTab('chat');}),
    listen<ChatActivity>('chat-activity',e=>{if(disposed)return;if(wakeFeedback.chat(e.payload.phase))syncWake();if(!islandOnly)conversationActing.accept(e.payload);}),
    listen('buzu-focus-finished', () => {
     if (disposed || islandOnly || entrancePhase.value!=='done' || speechActive.value || entranceVoiceBusy
@@ -560,13 +629,13 @@ function resized(){
  if(entrancePhase.value==='playing'&&(innerWidth!==entranceViewportWidth||innerHeight!==entranceViewportHeight))finishArrival();
  queueSurface(true);
 }
-onBeforeUnmount(()=>{if(native&&!islandOnly)void command('speech_cancel');spoken?.destroy();conversationActing.reset();void releaseEntrance();disposed=true;entrance.destroy();for(const type of ['pointerdown','click','dblclick','contextmenu'])window.removeEventListener(type,guardOpeningInput,true);document.removeEventListener('visibilitychange',arrivalVisibility);motionPreference.removeEventListener('change',arrivalMotion);session.stop();panel.destroy();interfaceSounds.destroy();observer?.disconnect();cancelAnimationFrame(geometryFrame);clearTimeout(settleTimer);clearTimeout(clockTimer);clearTimeout(moodTimer);clearTimeout(greetingTimer);clearTimeout(whatsNewTimer);clearTimeout(countdownTimer);clearTimeout(revealTimer);clearTimeout(wakeTimer);cancelAnimationFrame(levelFrame);window.removeEventListener('keydown',keydown);window.removeEventListener('blur',blurred);window.removeEventListener('resize',resized);while(cleanups.length)cleanups.pop()?.();controller.value?.pause();});
+onBeforeUnmount(()=>{if(native&&!islandOnly)void command('speech_cancel');spoken?.destroy();conversationActing.reset();void releaseEntrance();disposed=true;entrance.destroy();for(const type of ['pointerdown','click','dblclick','contextmenu'])window.removeEventListener(type,guardOpeningInput,true);document.removeEventListener('visibilitychange',arrivalVisibility);motionPreference.removeEventListener('change',arrivalMotion);session.stop();panel.destroy();interfaceSounds.destroy();observer?.disconnect();cancelAnimationFrame(geometryFrame);clearTimeout(settleTimer);clearTimeout(clockTimer);clearTimeout(moodTimer);clearTimeout(greetingTimer);clearTimeout(whatsNewTimer);clearTimeout(countdownTimer);clearTimeout(revealTimer);clearTimeout(wakeTimer);clearTimeout(noticeTimer);cancelAnimationFrame(levelFrame);window.removeEventListener('storage',seenElsewhere);window.removeEventListener('keydown',keydown);window.removeEventListener('blur',blurred);window.removeEventListener('resize',resized);while(cleanups.length)cleanups.pop()?.();controller.value?.pause();});
 </script>
 <template>
  <main class="island-host" :data-theme="settings.island.theme" :inert="entranceLocked" :style="{'--island-max-width':`${settings.island.width}px`,'--buzu-width':`${layout.width/220*48}px`,'--floating-width':`${layout.width}px`,'--floating-height':`${layout.width*(layout.headOnly?1.27:1.6)}px`}" @contextmenu.prevent="command('desktop_menu')">
-  <section ref="surface" class="island" :data-compact="compactMode" :class="{'is-cinematic':cinematicEntrance&&entrancePhase==='playing','awaiting-arrival':entrancePhase==='pending','is-arriving':entrancePhase==='playing','is-floating':floating,'is-expanded':expanded,'without-character':islandOnly,'is-rounded':settings.island.shape==='rounded','is-peeked':peeked,'peek-left':settings.companion.peekEdge==='left','is-revealing-peek':revealingPeek,'reduce-motion':settings.companion.reducedMotion}" :style="(tab==='home'||tab==='settings')&&!privacy&&homeHeight?{'--home-height':`${homeHeight}px`}:undefined" aria-label="Buzu companion" @pointermove.capture="moveOnSurface" @pointerleave="leaveSurface" @focusin="focusIn" @focusout="focusOut" @transitionend="transitionEnd" @animationend="arrivalEnded" @click="surfaceClick">
+  <section ref="surface" class="island" :data-compact="compactMode" :class="{'is-cinematic':cinematicEntrance&&entrancePhase==='playing','awaiting-arrival':entrancePhase==='pending','is-arriving':entrancePhase==='playing','is-floating':floating,'is-expanded':expanded,'has-unseen':glowShown,'without-character':islandOnly,'is-rounded':settings.island.shape==='rounded','is-peeked':peeked,'peek-left':settings.companion.peekEdge==='left','is-revealing-peek':revealingPeek,'reduce-motion':settings.companion.reducedMotion}" :style="(tab==='home'||tab==='settings'||tab==='inbox'||tab==='answer')&&!privacy&&homeHeight?{'--home-height':`${homeHeight}px`}:undefined" aria-label="Buzu companion" @pointermove.capture="moveOnSurface" @pointerleave="leaveSurface" @focusin="focusIn" @focusout="focusOut" @transitionend="transitionEnd" @animationend="arrivalEnded" @click="surfaceClick">
    <div v-if="ready&&!islandOnly" class="island-character" :inert="peeked" :style="{visibility:peeked?'hidden':undefined}" @pointerdown="headDown" @pointermove="headMove" @pointerup="headUp" @pointercancel="down=null">
-    <FlameCharacter ref="character" accessible-label="Buzu: follow the pointer, click for a reaction, or drag to move and detach. Right-click for controls." :native-drag="native" :accessory="appearanceAccessory" :cinema-glasses="showCinema" :view="0" :outfit="settings.outfit" :outfit-color="settings.companion.colors[settings.outfit]" :body-visible="floating&&!layout.headOnly" :idle-body-motion="settings.companion.idleMotion" :listening-to-music="showMusicNotes&&!chatBusy" :frame-rate="frameRate" :voice-enabled="!settings.muted&&!privacy&&!speechActive" :voice-volume="settings.island.volume/100" :expression="expression" :expression-request="request" :tracking-mode="entrancePhase==='done'?settings.island.tracking:'off'" :pointer-source="native?'desktop':'window'" :approach-profile="privacy||entrancePhase!=='done'?'quiet':settings.companion.personality" :reduced-motion="settings.companion.reducedMotion" :resting-mood="restingMood" :speech-level="spokenLevel" :flame-strength="1" @native-drag="pickup" @ready="controllerReady" @status="arrivalStatus" @voice-status="voiceStatus" @interaction="conversationInterrupted"/>
+    <FlameCharacter ref="character" accessible-label="Buzu: follow the pointer, click for a reaction, or drag to move and detach. Right-click for controls." :native-drag="native" :accessory="appearanceAccessory" :cinema-glasses="showCinema" :view="0" :outfit="settings.outfit" :outfit-color="settings.companion.colors[settings.outfit]" :body-visible="floating&&!layout.headOnly" :idle-body-motion="settings.companion.idleMotion" :listening-to-music="showMusicNotes&&!chatBusy" :frame-rate="frameRate" :voice-enabled="!silent&&!privacy&&!speechActive" :voice-volume="settings.island.volume/100" :expression="expression" :expression-request="request" :tracking-mode="entrancePhase==='done'?settings.island.tracking:'off'" :pointer-source="native?'desktop':'window'" :approach-profile="privacy||entrancePhase!=='done'?'quiet':settings.companion.personality" :reduced-motion="settings.companion.reducedMotion" :resting-mood="restingMood" :speech-level="spokenLevel" :flame-strength="1" @native-drag="pickup" @ready="controllerReady" @status="arrivalStatus" @voice-status="voiceStatus" @interaction="conversationInterrupted"/>
     <IslandMusicNotes v-if="showMusicNotes" :floating="floating" :full-body="floating&&!layout.headOnly" :reduced-motion="settings.companion.reducedMotion" :eco="ecoActive(snapshot)"/>
     <IslandCinemaPopcorn v-if="showCinema" :floating="floating" :full-body="floating&&!layout.headOnly"/>
    </div>
@@ -577,21 +646,22 @@ onBeforeUnmount(()=>{if(native&&!islandOnly)void command('speech_cancel');spoken
     </svg>
    </button>
    <div class="compact-content" :inert="expanded||snapshot.peeked" :aria-hidden="expanded||snapshot.peeked">
-    <button ref="compactButton" class="compact-summary" :aria-expanded="expanded" aria-controls="island-panel" :aria-label="`Open Buzu Island. Shortcut ${settings.island.shortcut}${wakeListening&&!privacy?'. Listening for Buzu':''}${caption?`. ${caption}`:''}${unread?`. ${unread} unread`:''}`" @click="activateCompact" @keydown.enter.prevent="openPanel(true)" @keydown.space.prevent="openPanel(true)">
+    <button ref="compactButton" class="compact-summary" :aria-expanded="expanded" aria-controls="island-panel" :aria-label="`Open Buzu Island. Shortcut ${settings.island.shortcut}${gaming?'. Game mode':''}${wakeListening&&!privacy?'. Listening for Buzu':''}${caption?`. ${caption}`:''}${unread?`. ${unread} unread`:''}`" :title="unseen&&!compactNotice?`${unread} new notification${unread===1?'':'s'}. Click to see them`:undefined" @pointerenter="noticeHovered=true" @pointerleave="noticeLeave" @click="activateCompact" @keydown.enter.prevent="openPanel(true)" @keydown.space.prevent="openPanel(true)">
       <span v-if="wakeActive" class="compact-listen" :data-phase="wakePhase">
        <span class="listen-ring" aria-hidden="true"><IslandIcon name="mic"/></span>
        <span class="listen-body"><span class="compact-caption">{{wakeText[wakePhase]}}</span><span v-if="wakePhase==='listening'" class="listen-level" aria-hidden="true"><i :style="{transform:`scaleX(${micLevel})`}"/></span></span>
       </span>
       <template v-else>
+      <span v-if="gaming" class="compact-game" title="Game mode: Buzu is quiet until the game closes" aria-hidden="true"><IslandIcon name="game"/></span>
       <span v-if="wakeListening&&!privacy" class="compact-wake" title="Listening for “Buzu”" aria-hidden="true"><IslandIcon name="mic"/></span>
-      <span v-if="compactNotice" class="compact-bell" aria-hidden="true"><IslandIcon name="bell"/></span>
+      <span v-if="compactNotice" class="compact-notice-icon" :class="{reminder:compactNotice.reminder}" aria-hidden="true"><IslandIcon name="bell"/></span>
       <span v-if="mediaCaption" class="compact-media">
        <MediaSpectrum v-if="!expanded&&!floating&&media?.spectrum==='live'" :style-id="settings.companion.media.style" :reduced-motion="settings.companion.reducedMotion"/>
        <IslandMediaTitle :title="caption" :animated="!expanded&&!floating&&!peeked&&documentVisible&&snapshot.visible&&!settings.companion.reducedMotion&&(media?.playing||systemAudio)===true"/>
       </span>
+      <span v-else-if="compactNotice" class="compact-notice-text"><span class="cn-line"><small dir="auto">{{compactNotice.reminder?'Reminder':compactNotice.source}}</small><strong dir="auto">{{compactNotice.title}}</strong></span><span v-if="compactNotice.detail" class="cn-detail" dir="auto">{{compactNotice.detail}}</span></span>
       <span v-else-if="caption" class="compact-caption" dir="auto">{{caption}}</span>
       <IslandIcon v-else name="expand" class="compact-expand"/>
-      <span v-if="unread&&!compactNotice" class="compact-unread" aria-hidden="true"/>
       </template>
     </button>
    </div>
@@ -602,15 +672,17 @@ onBeforeUnmount(()=>{if(native&&!islandOnly)void command('speech_cancel');spoken
       <button :aria-pressed="tab==='home'" aria-label="Home" title="Home" @click="chooseTab('home')"><IslandIcon name="home"/><span aria-hidden="true">Home</span></button>
       <button :aria-pressed="tab==='chat'" aria-label="Chat" title="Chat" @click="chooseTab('chat')"><IslandIcon name="chat"/><span aria-hidden="true">Chat</span></button>
       <button :aria-pressed="tab==='mic'" aria-label="Microphone" title="Microphone" @click="chooseTab('mic')"><IslandIcon name="mic"/><span aria-hidden="true">Voice</span></button>
+      <button :aria-pressed="tab==='clipboard'" aria-label="Clipboard history" title="Clipboard history" @click="chooseTab('clipboard')"><IslandIcon name="clipboard"/><span aria-hidden="true">Clips</span></button>
      </nav>
      <nav class="island-tools" aria-label="Controls">
+      <button class="island-bell" :aria-pressed="tab==='inbox'" :aria-label="inbox?.unread?`Notifications, ${inbox.unread} unread`:'Notifications'" title="Notifications · the last 10" @click="chooseTab('inbox')"><IslandIcon name="bell"/><i v-if="inbox?.unread&&!privacy" class="island-bell-count" aria-hidden="true">{{unreadBadge(inbox.unread)}}</i></button>
       <button :aria-pressed="tab==='settings'" aria-label="Quick settings" title="Quick settings, sound and all settings" @click="chooseTab('settings')"><IslandIcon name="settings"/></button>
       <button aria-label="Collapse island" title="Collapse · Esc" @click="openPanel(false)"><IslandIcon name="close"/></button>
      </nav>
     </header>
     <div class="panel-content" :class="{'island-home':tab==='home'&&!privacy,'island-chat':tab==='chat'&&!privacy}" dir="ltr">
      <AssistantCard v-if="native&&!privacy" v-show="tab==='chat'&&expanded"/>
-     <ChatPanel v-if="!privacy&&((tab==='chat'&&expanded)||chatBusy||voiceDraft?.send)" v-show="tab==='chat'&&expanded" :active="tab==='chat'&&expanded" :inert="tab!=='chat'||!expanded" :prefill="voiceDraft" @prefill-used="voiceDraft=null" @busy="chatBusy=$event" @expand="expandChat"/>
+     <ChatPanel v-if="!privacy&&((tab==='chat'&&expanded)||chatBusy||voiceDraft?.send||voiceDraft?.explain)" v-show="tab==='chat'&&expanded" :active="tab==='chat'&&expanded" :inert="tab!=='chat'||!expanded" :prefill="voiceDraft" @prefill-used="voiceDraft=null" @busy="chatBusy=$event" @expand="expandChat" :requested-chat="chatTarget" @voice-reply="onVoiceReply"/>
      <template v-if="privacy"><div class="future-panel"><IslandIcon name="shield"/><h1>A little privacy.</h1><p>Context and expression previews are hidden. Your preferences stay saved.</p><button class="primary-button" @click="session.edit('companion.privacy',false)">Turn Privacy Shield off</button></div></template>
      <div v-else-if="tab==='home'" ref="homeContent" class="island-home-content">
       <section v-if="media&&(media.session||systemAudio)" class="island-media" aria-label="Windows media">
@@ -641,7 +713,7 @@ onBeforeUnmount(()=>{if(native&&!islandOnly)void command('speech_cancel');spoken
          <button type="button" class="text-button" @click="noticeAction('dismiss',now.notice.id)">Done</button>
         </template>
         <button v-else type="button" class="text-button" @click="noticeAction('read',now.notice.id)">Mark read</button>
-        <button v-if="now.more" type="button" class="home-now-more" :aria-label="`${now.more} more in Inbox`" :title="`${now.more} more in Inbox`" @click="dashboard('notifications')">+{{now.more}}</button>
+        <button v-if="now.more" type="button" class="home-now-more" :aria-label="`${now.more} more notifications`" :title="`${now.more} more notifications`" @click="chooseTab('inbox')">+{{now.more}}</button>
        </div>
       </section>
       <IslandWidgets :prefs="settings.companion" :location="widgetState.location" :countdown="widgetState.countdown" :active="widgetsActive" :native="native" :pomodoro="native&&!privacy?pomodoro:null" @weather="lastWeather=$event" @settings="dashboard('notifications')" @pomodoro="pomodoro=$event"/>
@@ -653,10 +725,19 @@ onBeforeUnmount(()=>{if(native&&!islandOnly)void command('speech_cancel');spoken
        <button type="button" class="home-chip" aria-label="Buzu taskbar" :title="taskbarUnavailable||`Buzu taskbar · ${taskbarStatus}`" :aria-pressed="taskbarEnabled" :disabled="taskbarDisabled" @click="toggleTaskbar"><IslandIcon name="taskbar"/></button>
        <span class="home-chip-divider" aria-hidden="true"/>
        <button type="button" class="home-chip" aria-label="Open Buzu Studio" title="Buzu Studio · outfits &amp; reactions" @click="dashboard('studio')"><IslandIcon name="studio"/></button>
-       <button type="button" class="home-chip" aria-label="Open inbox" title="Inbox" @click="dashboard('notifications')"><IslandIcon name="bell"/><i v-if="inbox?.unread" class="home-chip-dot" aria-hidden="true"/></button>
+       <button type="button" class="home-chip" aria-label="Notifications" title="Notifications" @click="chooseTab('inbox')"><IslandIcon name="bell"/><i v-if="inbox?.unread" class="home-chip-dot" aria-hidden="true"/></button>
       </nav>
       <IslandMacros v-if="native&&!privacy&&widgetsActive" @more="dashboard('actions')"/>
      </div>
+     <div v-else-if="tab==='answer'&&answerCard" ref="homeContent" class="island-answer-content">
+      <section class="voice-answer" aria-live="polite">
+       <p class="voice-answer-question" dir="auto"><IslandIcon name="mic"/><span>{{answerCard.question}}</span></p>
+       <p class="voice-answer-text" dir="auto">{{answerCard.answer}}</p>
+       <div class="voice-answer-actions"><button v-if="answerSaved" type="button" class="text-button" @click="openAnswerInChat">Open in chat</button><button type="button" class="text-button" @click="closeAnswer">Close</button></div>
+      </section>
+     </div>
+     <div v-else-if="tab==='inbox'" ref="homeContent" class="island-inbox-content"><IslandInbox :inbox="inbox" @action="noticeAction" @all="noticeAll" @settings="dashboard('notifications')"/></div>
+     <IslandClipboard v-else-if="tab==='clipboard'" @settings="dashboard('privacy')"/>
      <div v-else-if="tab==='settings'" ref="homeContent" class="island-settings-content">
       <div class="island-section-heading">
        <h1>Quick settings</h1>

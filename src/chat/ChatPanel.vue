@@ -1,11 +1,15 @@
 <script setup lang="ts">
+import McpCard from './McpCard.vue';
+import type { VoiceReply } from '../desktop/voiceReply';
+import {renderMarkdown,handleMarkdownClick} from './markdown';
+import './markdown.css';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import DashboardIcon from '../desktop/DashboardIcon.vue';
 import AskBuzu from './AskBuzu.vue';
 import ConversationRail from './ConversationRail.vue';
-import { ChatRequest, EXPLAIN_TEXT, explainCancelled, nativeChat, providerNames, type Conversation, type ModelChoice, type Models, type Summary } from './chatClient';
+import { ChatRequest, EXPLAIN_TEXT, VOICE_DAYS, explainCancelled, nativeChat, providerNames, splitHistory, type Conversation, type ModelChoice, type Models, type Summary } from './chatClient';
 import ModelSettings from './ModelSettings.vue';
 import localModels from './localModels.json';
 import './chat.css';
@@ -15,9 +19,11 @@ const props = withDefaults(defineProps<{
   workspace?: boolean;
   requestedChat?: { id: string };
   blockedReason?: string;
-  prefill?: { id: string; text: string; send?: boolean } | null;
+  prefill?: { id: string; text: string; send?: boolean; explain?: boolean } | null;
 }>(), { active: true, prefill: null });
-const emit = defineEmits<{ busy: [value: boolean]; prefillUsed: []; expand: [id?: string]; models: []; settings: [] }>();
+const emit = defineEmits<{ busy: [value: boolean]; prefillUsed: []; expand: [id?: string]; models: []; settings: []; voiceReply: [reply: VoiceReply] }>();
+/** A voice request's answer is reported to the island, which decides where it shows. */
+let voiceTurn: { conversationId: string; question: string } | null = null;
 
 const draft = ref('');
 const history = ref<Summary[]>([]);
@@ -96,6 +102,7 @@ const request = new ChatRequest(nativeChat, text => {
   if (last) {
     last.content += text;
     scroll();
+    if (voiceTurn) emit('voiceReply', { ...voiceTurn, answer: last.content, done: false, failed: false });
   }
 });
 
@@ -110,7 +117,8 @@ async function refreshHistory(sync = false) {
   const current = conversation.value;
   if (sync && current && !busy.value && !opening.value && !editing.value) {
     const entry = list.find(chat => chat.id === current.id);
-    if (!entry) fresh(false);
+    // An instant command is shown but never saved as a chat.
+    if (!entry) { if (current.kind !== 'quick') fresh(false); }
     else if (entry.updated !== current.updated || entry.title !== current.title) await open(entry.id, false);
   }
 }
@@ -185,9 +193,13 @@ function useExcerpt(text: string) {
   draft.value=text;
   void nextTick(()=>textInput.value?.focus({preventScroll:true}));
 }
+/** Copy buttons and links inside a formatted reply. */
+function markdownClick(event: MouseEvent) {
+  handleMarkdownClick(event, url => { void nativeChat.call('chat_open_link', {url}).catch(e => { error.value = String(e); }); });
+}
 const explaining = ref(false);
 /** Explain this…: draw an area, then the typed question (or “Explain this”) goes with its picture. */
-async function send(explain = false) {
+async function send(explain = false, voice = false) {
   const typed = draft.value.trim();
   const text = explain ? typed || EXPLAIN_TEXT : typed;
   if (!text || busy.value || opening.value || editing.value || props.blockedReason) return;
@@ -215,11 +227,14 @@ async function send(explain = false) {
   drafts.delete(original?.id ?? '');
   draft.value = '';
   scroll();
+  let failed = false;
+  voiceTurn = voice && !explain ? { conversationId: id, question: text } : null;
   try {
-    const saved = await request.start(id, text, choice, explain);
+    const saved = await request.start(id, text, choice, explain, voice);
     if (!disposed) conversation.value = saved;
   } catch (cause) {
     if (!(explain && explainCancelled(cause))) setError(cause);
+    failed = true;
     if (!disposed) {
       const saved = await nativeChat.call<Conversation>('chat_read', { id }).catch(() => undefined);
       if (!disposed) {
@@ -232,6 +247,14 @@ async function send(explain = false) {
       }
     }
   } finally {
+    if (voiceTurn) {
+      const answer = conversation.value?.id === id ? conversation.value.messages.at(-1)?.content ?? '' : '';
+      const status = conversation.value?.messages.at(-1)?.status;
+      // A reply the user stopped is not an error to show.
+      const stopped = stopping.value || status === 'stopped';
+      emit('voiceReply', { ...voiceTurn, answer, done: true, failed: !stopped && (failed || status === 'failed' || status === 'interrupted') });
+      voiceTurn = null;
+    }
     if (!disposed) {
       await refreshHistory().catch(setError);
       if (!disposed) {
@@ -316,14 +339,47 @@ let handledTarget: typeof props.requestedChat;
 watch([() => props.prefill, retained, opening], ([value, inFlight, reading]) => {
   if (!value || inFlight || reading) return;
   selection++;
-  if (value.send) { fresh(false); showModels.value = false; }
+  if (value.send || value.explain) { fresh(false); showModels.value = false; }
   draft.value = value.text;
   emit('prefillUsed');
-  if (value.send) void send();
+  if (value.explain) void send(true);
+  else if (value.send) void send(false, true);
 }, { immediate: true });
+const lists = computed(() => splitHistory(history.value));
+const keeping = ref(false);
+/** Keeps a voice request: it moves to the ordinary chats. */
+async function keep() {
+  if (!conversation.value || conversation.value.kind !== 'voice' || busy.value || keeping.value) return;
+  keeping.value = true;
+  try {
+    const value = await nativeChat.call<Conversation>('chat_keep', { id: conversation.value.id });
+    if (!disposed) { conversation.value = value; await refreshHistory(); }
+  } catch (cause) { setError(cause); }
+  finally { keeping.value = false; }
+}
 
+// Buzu's memory (opt-in): "Remember this?" on your messages, confirmed first.
+const memoryOn = ref(false), remembering = ref<number | null>(null), rememberText = ref(''), memoryNote = ref('');
+async function refreshMemory() {
+  try { memoryOn.value = (await nativeChat.call<{ enabled: boolean }>('memory_state')).enabled; } catch { memoryOn.value = false; }
+}
+function askRemember(index: number, text: string) {
+  remembering.value = index; memoryNote.value = '';
+  rememberText.value = text.replace(/\s+/g, ' ').trim().slice(0, 200);
+}
+async function saveMemory() {
+  try {
+    await nativeChat.call('memory_save', { id: null, text: rememberText.value });
+    memoryNote.value = "Saved to Buzu's memory."; remembering.value = null;
+  } catch (cause) { memoryNote.value = String(cause); }
+}
 onMounted(async () => {
   if (props.workspace) window.addEventListener('keydown', workspaceKeys);
+  if (isTauri()) {
+    void refreshMemory();
+    const off = await listen('memory-changed', () => void refreshMemory());
+    if (disposed) off(); else cleanups.push(off);
+  }
   try {
     if (isTauri()) {
       const subscriptions = [
@@ -360,14 +416,18 @@ onBeforeUnmount(() => {
     <div class="chat-main">
       <header v-if="workspace" class="workspace-header">
         <div class="workspace-thread-title"><DashboardIcon name="chat"/><h2 dir="auto">{{conversation?.title||'New chat'}}</h2></div>
-        <div v-if="conversation" class="workspace-thread-actions">
+        <div v-if="conversation&&conversation.kind!=='quick'" class="workspace-thread-actions">
+          <button v-if="conversation.kind==='voice'" class="workspace-keep" :disabled="busy||opening||editing||keeping" :title="`Voice requests are cleared after ${VOICE_DAYS} days. Keep this one with your chats.`" @click="keep">Keep chat</button>
           <button :disabled="busy||opening||editing" title="Rename chat" aria-label="Rename chat" @click="beginRename"><DashboardIcon name="rename"/></button>
           <button :disabled="busy||opening||editing" title="Delete chat" aria-label="Delete chat" @click="remove"><DashboardIcon name="delete"/></button>
         </div>
       </header>
       <header v-else class="chat-tools">
         <select aria-label="Conversation" :value="conversation?.id??''" :disabled="busy||editing" @change="($event.target as HTMLSelectElement).value ? open(($event.target as HTMLSelectElement).value) : fresh()">
-          <option value="">New conversation</option><option v-for="chat in history" :key="chat.id" :value="chat.id">{{chat.title}}</option>
+          <option value="">New conversation</option>
+          <option v-if="conversation?.kind==='quick'" :value="conversation.id">Quick command (not saved)</option>
+          <optgroup v-if="lists.chats.length" label="Chats"><option v-for="chat in lists.chats" :key="chat.id" :value="chat.id">{{chat.title}}</option></optgroup>
+          <optgroup v-if="lists.voice.length" :label="`Voice requests · cleared after ${VOICE_DAYS} days`"><option v-for="chat in lists.voice" :key="chat.id" :value="chat.id">{{chat.title}}</option></optgroup>
         </select>
         <button :disabled="busy" title="New conversation" @click="fresh()">New</button>
         <button :disabled="busy" :aria-expanded="showModels" @click="toggleModels">{{showModels?'Back':'Models'}}</button>
@@ -395,17 +455,31 @@ onBeforeUnmount(() => {
             <h2>What's on your mind?</h2><p>Plan your next step, work through an idea, or ask a question.</p>
             <small v-if="!workspace">{{providerNames[models?.selected??'local']}} · {{nextModel||'Choose a model in Models'}}</small>
           </div>
+          <p v-if="conversation?.kind==='quick'&&!busy" class="chat-kind-note">Quick command · not saved as a chat (see Quick commands in the chat history)</p>
+          <p v-else-if="conversation?.kind==='voice'&&!busy" class="chat-kind-note">Done. Say “Hey Buzu” to ask something else, or type below. · Voice requests are cleared after {{VOICE_DAYS}} days unless you keep them or keep chatting
+            <button v-if="!workspace" type="button" :disabled="keeping" @click="keep">Keep</button></p>
           <article v-for="(message,index) in conversation?.messages" :key="index" class="chat-message" :class="message.role">
             <header><strong>{{message.role==='user'?'You':'Buzu'}}</strong>
               <span v-if="workspace&&message.role==='assistant'&&message.model" class="reply-model" :title="providerNames[message.provider]">{{message.model}}</span>
             </header>
-            <div dir="auto">{{message.content||(busy&&index===conversation!.messages.length-1?'Thinking…':'No reply')}}</div>
+            <div v-if="message.role==='assistant'&&message.content" dir="auto" class="md-body" v-html="renderMarkdown(message.content)" @click="markdownClick"/>
+            <div v-else dir="auto">{{message.content||(busy&&index===conversation!.messages.length-1?'Thinking…':'No reply')}}</div>
+            <small v-if="message.role==='assistant'&&message.memories" class="chat-memory-hint" title="Notes you asked Buzu to remember were given to this reply. Manage them in Settings → Privacy &amp; Data → Buzu's memory.">Used {{message.memories}} of your memories</small>
+            <template v-if="message.role==='user'&&memoryOn&&!busy&&message.content">
+              <form v-if="remembering===index" class="chat-remember" @submit.prevent="saveMemory">
+                <label>Remember this?<input v-model="rememberText" dir="auto" maxlength="200" required aria-label="What Buzu should remember"></label>
+                <button class="primary" :disabled="!rememberText.trim()">Remember</button><button type="button" @click="remembering=null">Cancel</button>
+              </form>
+              <button v-else type="button" class="chat-remember-ask" @click="askRemember(index,message.content)">Remember this</button>
+            </template>
             <small v-if="message.role==='assistant'&&['stopped','failed','interrupted'].includes(message.status)">
               {{message.status==='stopped'?'Stopped':'Incomplete reply'}} · partial replies are not reused as context
             </small>
           </article>
         </div>
         <div class="chat-compose-area">
+          <McpCard/>
+          <p v-if="memoryNote" class="chat-kind-note" role="status">{{memoryNote}}</p>
           <p v-if="error||blockedReason||!modelAvailable" class="chat-error" role="alert">{{error||blockedReason||'That model is unavailable. Choose another model.'}}</p>
           <form class="chat-composer" @submit.prevent="send()">
             <textarea ref="textInput" v-model="draft" aria-label="Message Buzu" dir="auto" :disabled="busy||opening||!!blockedReason" rows="2"
@@ -422,8 +496,8 @@ onBeforeUnmount(() => {
                 </select>
               </label>
               <button v-if="!busy" class="chat-explain" type="button" :disabled="opening||editing||!!blockedReason||!modelAvailable"
-                title="Explain this… Draw over any part of the screen and Buzu explains it. Your message, if any, is the question."
-                aria-label="Explain this: draw an area on screen" @click="send(true)">Explain…</button>
+                title="Explain something on screen · Ctrl+Alt+X. Draw over any part of any monitor; your message, if any, is the question."
+                aria-label="Explain something on screen: draw an area" @click="send(true)"><DashboardIcon name="scan"/></button>
               <button v-if="busy" type="button" :disabled="stopping" @click="stop">{{stopping?'Stopping…':'Stop'}}</button>
               <button v-else class="chat-primary" type="submit" :disabled="!draft.trim()||opening||editing||!!blockedReason||!modelAvailable" aria-label="Send message" title="Send message">
                 <DashboardIcon v-if="workspace" name="send"/><span v-else>Send</span>

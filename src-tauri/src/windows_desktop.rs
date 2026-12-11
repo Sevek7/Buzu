@@ -268,7 +268,7 @@ pub fn context(app: &AppHandle, foreground: Foreground, from_event: bool) {
             null_mut()
         };
         let mut id = None;
-        let mut steam = false;
+        let mut game = false;
         if !process.is_null() {
             let mut path = [0u16; 1024];
             let mut length = path.len() as u32;
@@ -279,14 +279,14 @@ pub fn context(app: &AppHandle, foreground: Foreground, from_event: bool) {
                     .next()
                     .and_then(crate::desktop_policy::app_id);
                 if automatic && display.is_some() {
-                    steam = id
+                    game = id
                         .as_deref()
-                        .is_some_and(|id| crate::windows_game::steam_game(Path::new(&name), id));
+                        .is_some_and(|id| crate::windows_game::detected(Path::new(&name), id));
                 }
             }
             CloseHandle(process);
         }
-        crate::windows_game::observe(app, pid, id.as_deref(), display, steam);
+        crate::windows_game::observe(app, pid, id.as_deref(), display, game);
         if detect_chrome && id.as_deref() == Some("chrome.exe") {
             CHROME_WINDOW.store(hwnd as isize, Ordering::SeqCst);
             probe_chrome(app, hwnd as isize, rect, pid, id.filter(|_| profiles));

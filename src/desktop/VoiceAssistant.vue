@@ -66,7 +66,7 @@ onBeforeUnmount(()=>{disposed=true;while(stops.length)stops.pop()?.();});
   <p v-if="privacy" class="inline-note">Privacy Shield is on, so Buzu is not listening.</p>
   <template v-if="state">
    <p class="inline-note" role="status"><span class="wake-dot" :class="{on:status?.listening}" aria-hidden="true"/> {{summary}}</p>
-   <PreferenceControl label="Listen for “Buzu”" help="Off by default. While on, a small green microphone shows on the island whenever Buzu is listening." :value="state.config.wakeWord" :disabled="working" @change="save({wakeWord:$event===true},$event?'Buzu will listen for his name.':'Buzu stopped listening.')"/>
+   <PreferenceControl label="Listen for “Buzu”" help="Off by default. Say “Hey Buzu”: it works best. Plain “Buzu” also works, but is missed more often with some accents. While on, a small green microphone shows on the island whenever Buzu is listening." :value="state.config.wakeWord" :disabled="working" @change="save({wakeWord:$event===true},$event?'Buzu will listen for his name.':'Buzu stopped listening.')"/>
    <label class="assistant-field">Sensitivity
     <select :value="state.config.sensitivity" :disabled="working" @change="save({sensitivity:($event.target as HTMLSelectElement).value as WakeConfig['sensitivity']})">
      <option v-for="item in sensitivityOptions" :key="item.value" :value="item.value">{{item.label}} — {{item.help}}</option>
@@ -74,11 +74,11 @@ onBeforeUnmount(()=>{disposed=true;while(stops.length)stops.pop()?.();});
    </label>
    <PreferenceControl label="Play a sound when Buzu hears his name" help="A short two-note chime the moment he hears “Buzu”, even in Quiet personality. Never while muted or at zero volume." :value="state.config.cueSound" :disabled="working" @change="save({cueSound:$event===true})"/>
    <div class="button-row">
-    <button type="button" :disabled="!state.model.installed||test==='listening'||privacy" @click="runTest">{{test==='listening'?'Say “Buzu”…':'Test the wake word'}}</button>
+    <button type="button" :disabled="!state.model.installed||test==='listening'||privacy" @click="runTest">{{test==='listening'?'Say “Hey Buzu”…':'Test the wake word'}}</button>
     <button type="button" class="text-button" @click="emit('speech')">Microphone and speech model…</button>
    </div>
    <p v-if="test==='heard'" class="inline-note" role="status">Buzu heard you. 🎉</p>
-   <p v-else-if="test==='missed'" class="inline-note" role="status">Buzu didn’t hear “Buzu” in 15 seconds. Try again a little closer, or raise the sensitivity.</p>
+   <p v-else-if="test==='missed'" class="inline-note" role="status">Buzu didn’t hear his name in 15 seconds. Try “Hey Buzu” a little closer, or raise the sensitivity.</p>
   </template>
   <p v-if="error||state?.error" class="dashboard-alert" role="alert">{{error||state?.error}}</p>
   <p v-if="notice" class="inline-note" role="status">{{notice}}</p>
@@ -87,17 +87,18 @@ onBeforeUnmount(()=>{disposed=true;while(stops.length)stops.pop()?.();});
  <BuzuVoice :privacy="privacy"/>
 
  <SettingsGroup v-if="state" title="Wake word model" icon="speech-models">
-  <p class="group-intro">{{state.model.name}} · {{state.model.license}} · {{bytes(state.model.installedSize)}} on disk ({{bytes(state.model.downloadSize)}} download). It recognizes only the sound of “Buzu”; it does not write down anything else.</p>
-  <p v-if="state.model.installed&&!state.downloading" class="inline-note">Part of Buzu: it is kept on this PC and fetched again by itself if it ever goes missing.</p>
+  <p class="group-intro">{{state.model.name}} · {{state.model.license}} · {{bytes(state.model.installedSize)}}, built into Buzu. It recognizes only the sound of “Buzu”; it does not write down anything else.</p>
+  <p class="inline-note">Backup: {{state.fallback.name}} · {{state.fallback.license}}. Used only if Buzu’s own model can’t start.</p>
+  <p v-if="state.fallback.installed&&!state.downloading" class="inline-note">The backup is kept on this PC and fetched again by itself if it ever goes missing.</p>
   <template v-else-if="state.prepareError">
-   <p class="inline-note" role="status">The wake word model isn’t ready yet: {{state.prepareError}} Buzu will try again by himself.</p>
+   <p class="inline-note" role="status">The backup wake word model isn’t ready yet: {{state.prepareError}} Buzu will try again by himself.</p>
    <div class="button-row"><button type="button" @click="retry">Try again now</button></div>
   </template>
   <template v-else>
-   <p class="inline-note" role="status">Getting the wake word model ready…</p>
-   <progress v-if="received" :value="received" :max="state.model.downloadSize" aria-label="Wake word model preparation"/>
+   <p class="inline-note" role="status">Getting the backup wake word model ready…</p>
+   <progress v-if="received" :value="received" :max="state.fallback.downloadSize" aria-label="Backup wake word model preparation"/>
   </template>
-  <div class="button-row"><a :href="state.model.source" target="_blank" rel="noreferrer">Model source</a></div>
+  <div class="button-row"><a :href="state.model.source" target="_blank" rel="noreferrer">Model source</a><a :href="state.fallback.source" target="_blank" rel="noreferrer">Backup source</a></div>
   <details class="speech-credits"><summary>Third-party licenses</summary><pre>{{state.attribution}}
 ONNX Runtime · MIT · Microsoft Corporation</pre></details>
  </SettingsGroup>
@@ -150,7 +151,7 @@ ONNX Runtime · MIT · Microsoft Corporation</pre></details>
  <SettingsGroup title="Explain this" icon="assistant" description="Ask Buzu about anything on screen. He takes one still picture only when you ask, and a short gold frame shows what was taken.">
   <ul class="assistant-privacy">
    <li><strong>By voice:</strong> point at a window and say “Buzu, explain this” (or “what does this say?”). Ask to “explain this part” to draw the area instead. Voice requests use your local model, so it must be one that can see pictures; otherwise Buzu tells you so and nothing goes to the cloud.</li>
-   <li><strong>From the island:</strong> press <strong>Explain…</strong> in Chat, then drag over the part you want explained (<kbd>Esc</kbd> cancels). Anything you typed first becomes the question. It goes to the model selected for chat; a cloud model receives the picture only if you already allowed that provider in AI Models.</li>
+   <li><strong>From the island:</strong> press the scan icon beside Send in Chat (or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>X</kbd>), then drag over the part you want explained on any monitor (<kbd>Esc</kbd> cancels). The island steps aside while you draw. Anything you typed first becomes the question. It goes to the model selected for chat; a cloud model receives the picture only if you already allowed that provider in AI Models.</li>
    <li>The picture is at most 1024 pixels wide, stays in memory for that one reply and is never saved to disk or chat history. Buzu won’t take it during Privacy Shield, and never of Buzu itself or of apps on your “Never look at” list when you point at them.</li>
   </ul>
  </SettingsGroup>

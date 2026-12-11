@@ -11,12 +11,18 @@ pub const PANEL_MIN_HEIGHT: f64 = 150.;
 pub const PANEL_HEIGHT: f64 = 480.;
 pub const ARRIVAL_HEIGHT: f64 = 156.;
 pub const COMPACT_HEIGHT: f64 = 46.;
+/// Transparent room below and beside the compact island for its soft
+/// unseen-notification glow. The window region clips it away (click-through)
+/// unless the glow is on.
+pub const GLOW_ROOM: f64 = 10.;
 
 #[derive(Clone, Copy)]
 pub struct CompactSurface {
     pub width: f64,
     pub height: f64,
     pub radius: f64,
+    /// Logical glow padding the window region keeps around the island (0 = none).
+    pub glow: f64,
 }
 
 impl CompactSurface {
@@ -25,6 +31,7 @@ impl CompactSurface {
             width: if detached { 72. } else { 110. },
             height: 42.,
             radius: if rounded { 15. } else { 24. },
+            glow: 0.,
         }
     }
 
@@ -114,7 +121,7 @@ pub fn island_size(expanded: bool, scale: f64, work_width: u32, work_height: u32
         if expanded {
             PANEL_HEIGHT
         } else {
-            COMPACT_HEIGHT
+            COMPACT_HEIGHT + GLOW_ROOM
         },
     );
     (
@@ -230,7 +237,7 @@ mod tests {
     }
     #[test]
     fn island_bounds_respect_selected_dpi_and_small_work_areas() {
-        assert_eq!(island_size(false, 1.25, 1920, 1040), (525, 58));
+        assert_eq!(island_size(false, 1.25, 1920, 1040), (525, 70));
         assert_eq!(island_size(true, 1.5, 1920, 1040), (630, 720));
         assert_eq!(island_size(true, 2.0, 600, 500), (600, 500));
         let area = Area {
@@ -278,7 +285,7 @@ mod tests {
                 let compact = island_size(false, scale, area.width, area.height);
                 let expanded = island_size(true, scale, area.width, area.height);
                 assert_eq!(compact.0, expanded.0);
-                assert!(compact.1 <= (COMPACT_HEIGHT * scale).round() as u32);
+                assert!(compact.1 <= ((COMPACT_HEIGHT + GLOW_ROOM) * scale).round() as u32);
                 for offset in [-16000, 0, 16000] {
                     assert_eq!(
                         island_position(area, compact, scale, offset, 12).0,

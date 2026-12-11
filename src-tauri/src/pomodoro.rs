@@ -168,6 +168,10 @@ impl View {
     pub(crate) fn settings(&self) -> Settings {
         self.settings
     }
+    /// Paused by the user in the middle of a cycle.
+    pub(crate) fn paused(&self) -> bool {
+        self.paused && self.phase != Phase::Idle
+    }
 }
 
 pub(crate) struct Service {
@@ -240,7 +244,7 @@ fn holds(app: &AppHandle) -> bool {
 }
 /// A game or full-screen app: the clock runs, the nudge waits.
 fn busy(app: &AppHandle) -> bool {
-    crate::snapshot(app).desktop.game_mode || crate::fullscreen_app(app)
+    crate::snapshot(app).desktop.gaming || crate::fullscreen_app(app)
 }
 
 /// Reconciles the timer with Buzu's lifecycle; called from `publish`.

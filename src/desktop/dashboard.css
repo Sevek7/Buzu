@@ -526,7 +526,7 @@ kbd {
 .unavailable-service > p { margin-top: 6px; font-size: 13px; max-width: 60ch; }
 .availability-badge { display: inline-block; border: 1px solid var(--control-line); color: var(--muted); border-radius: 20px; font-size: 11px; padding: 4px 9px; margin-top: 13px; }
 .dashboard-alert, .dashboard-notice, .preview-banner { margin: 13px var(--gutter) 0; font-size: 12px; overflow-wrap: anywhere; }
-.dashboard-alert, .dashboard-notice { border-radius: 12px; padding: 10px 14px; max-width: calc(var(--content) - 2 * var(--gutter)); margin-inline: auto; }
+.dashboard-alert, .dashboard-notice { border-radius: 12px; padding: 10px 14px; max-width: calc(var(--content) - 2 * var(--gutter)); width: calc(100% - 2 * var(--gutter)); margin-inline: auto; }
 .dashboard-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--danger-bg); border: 1px solid var(--status-edge); color: var(--danger); }
 .dashboard-alert button { background: transparent; border: 0; padding: 0 4px; font-size: 18px; flex: none; }
 .dashboard-notice { color: var(--success); background: var(--success-bg); border: 1px solid var(--status-edge); }
@@ -542,7 +542,7 @@ kbd {
 .skip-link:focus { position: fixed; left: 16px; top: 8px; z-index: 3; background: var(--accent); color: var(--accent-ink); padding: 8px; border-radius: 6px; }
 
 .dashboard :is(.model-settings, .speech-settings) :is(input:not([type=checkbox]), select),
-.dashboard :is(.policy-input input, .zone-inputs input, .profile-editor input) {
+.dashboard :is(.policy-input input, .zone-inputs input, .profile-editor input, .game-entry) {
   color: var(--ink);
   background: var(--canvas);
   border-color: var(--control-line);
@@ -619,6 +619,17 @@ kbd {
   .section-title { padding: 18px; }
   .save-status { display: none; }
 }
+/* Narrow windows: the sidebar becomes an icon rail so the settings keep their width. */
+@media (max-width: 900px) and (min-width: 641px) {
+  .dashboard { grid-template-columns: 62px minmax(0, 1fr); }
+  .dashboard-toolbar { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .dashboard-brand small { display: none; }
+  .dashboard-nav-group > p { font-size: 0; line-height: 0; padding: 0; overflow: hidden; height: 1px; margin: 8px 10px; background: var(--line, color-mix(in srgb, var(--surface-text) 12%, transparent)); }
+  .dashboard-nav-group button { justify-content: center; padding-inline: 0; }
+  .dashboard-nav-group button span, .sidebar-bottom button { font-size: 0; }
+  .sidebar-bottom button { justify-content: center; }
+  .dashboard-sidebar nav { padding-inline: 6px; }
+}
 @media (max-width: 760px) {
   .overview-grid { grid-template-columns: minmax(0, 1fr); }
 }
@@ -655,3 +666,6 @@ kbd {
 .tour-resume-main { padding: 9px 6px 9px 16px; font-weight: 600; }
 .tour-resume-close { padding: 9px 14px 9px 8px; font-size: 16px; line-height: 1; opacity: .8; }
 .tour-resume-close:hover { opacity: 1; }
+
+.game-list { display: grid; gap: 8px; margin: 4px 0 12px; }
+.game-entry { min-width: 160px; flex: 1; padding: 7px 10px; border: 1px solid var(--control-line); border-radius: 8px; font: inherit; }

@@ -35,6 +35,14 @@ impl Sentences {
             }
             let fence = self.buffer.find("```");
             let end = sentence_end(&self.buffer, self.sent == 0);
+            // A display formula ($$…$$ or \[…\]) is said in one piece, even
+            // across lines: wait for its end.
+            let end = match end.map(|e| (e, math_end(&self.buffer, e))) {
+                Some((_, Some(None))) => None,
+                Some((_, Some(Some(close)))) => Some(close),
+                Some((e, None)) => Some(e),
+                None => None,
+            };
             match (fence, end) {
                 (Some(f), e) if e.is_none_or(|e| f < e) => {
                     let before: String = self.buffer.drain(..f + 3).collect();
@@ -66,6 +74,24 @@ impl Sentences {
             out.push(spoken);
         }
     }
+}
+
+/// When `text[..end]` leaves a display formula open: Some(the byte index just
+/// after its end), or Some(None) while its end hasn't arrived yet.
+fn math_end(text: &str, end: usize) -> Option<Option<usize>> {
+    let head = &text[..end];
+    let (open, close) = if head.matches("$$").count() % 2 == 1 {
+        (head.rfind("$$")?, "$$")
+    } else if head.matches("\\[").count() > head.matches("\\]").count() {
+        (head.rfind("\\[")?, "\\]")
+    } else {
+        return None;
+    };
+    Some(
+        text[open + 2..]
+            .find(close)
+            .map(|i| open + 2 + i + close.len()),
+    )
 }
 
 /// Byte index just after a finished sentence: end punctuation followed by
@@ -110,8 +136,9 @@ fn sentence_end(text: &str, first: bool) -> Option<usize> {
 
 /// Removes markdown, links, emoji and other things that shouldn't be read out.
 pub fn speakable(text: &str) -> String {
+    let text = &without_math(text);
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
+    let mut rest = text.as_str();
     // [label](url) → label
     while let Some(open) = rest.find('[') {
         let after = &rest[open + 1..];
@@ -150,6 +177,226 @@ pub fn speakable(text: &str) -> String {
     let cleaned = cleaned.replace(" - ", ", ");
     let cleaned = cleaned.trim_start_matches(|c: char| c == '-' || c == '•' || c.is_whitespace());
     cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Replaces LaTeX math ($…$, $$…$$, \(…\), \[…\]) with words: "6 \times 6 = 36"
+/// becomes "6 times 6 equals 36". A "$" used for money ("$5 and $10") is not
+/// math: the opening "$" must not be followed by a space, the closing one not
+/// preceded by a space nor followed by a digit.
+fn without_math(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    loop {
+        let found = [("$$", "$$"), ("\\[", "\\]"), ("\\(", "\\)"), ("$", "$")]
+            .iter()
+            .filter_map(|(open, close)| rest.find(open).map(|i| (i, *open, *close)))
+            .min_by_key(|(i, open, _)| (*i, std::cmp::Reverse(open.len())));
+        let Some((start, open, close)) = found else {
+            out.push_str(rest);
+            return out;
+        };
+        let body_start = start + open.len();
+        let end = rest[body_start..].find(close).map(|e| body_start + e);
+        let valid = end.is_some_and(|end| {
+            if open != "$" {
+                return true;
+            }
+            let body = &rest[body_start..end];
+            !body.is_empty()
+                && !body.starts_with(char::is_whitespace)
+                && !body.ends_with(char::is_whitespace)
+                && !rest[end + 1..].starts_with(|c: char| c.is_ascii_digit())
+                && !body.contains('\n')
+        });
+        match (end, valid) {
+            (Some(end), true) => {
+                out.push_str(&rest[..start]);
+                out.push(' ');
+                out.push_str(&spoken_math(&rest[body_start..end]));
+                out.push(' ');
+                rest = &rest[end + close.len()..];
+            }
+            _ => {
+                out.push_str(&rest[..body_start]);
+                rest = &rest[body_start..];
+            }
+        }
+    }
+}
+
+/// Reads a LaTeX expression as words.
+pub fn spoken_math(expr: &str) -> String {
+    // The first group after a command: "\frac{a}{b}" → ("a", rest after it).
+    fn group(s: &str) -> Option<(&str, &str)> {
+        let s = s.trim_start();
+        if !s.starts_with('{') {
+            let c = s.chars().next()?;
+            return Some((&s[..c.len_utf8()], &s[c.len_utf8()..]));
+        }
+        let mut depth = 0;
+        for (i, c) in s.char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some((&s[1..i], &s[i + 1..]));
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+    let mut out = String::new();
+    let mut rest = expr;
+    while let Some(c) = rest.chars().next() {
+        match c {
+            '\\' => {
+                let name: String = rest[1..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphabetic())
+                    .collect();
+                let after = &rest[1 + name.len()..];
+                match name.as_str() {
+                    "frac" | "dfrac" | "tfrac" => {
+                        if let Some((top, r)) = group(after) {
+                            if let Some((bottom, r)) = group(r) {
+                                out.push_str(&format!(
+                                    " {} over {} ",
+                                    spoken_math(top),
+                                    spoken_math(bottom)
+                                ));
+                                rest = r;
+                                continue;
+                            }
+                        }
+                        rest = after;
+                    }
+                    "sqrt" => {
+                        if let Some((inner, r)) = group(after) {
+                            out.push_str(&format!(" the square root of {} ", spoken_math(inner)));
+                            rest = r;
+                        } else {
+                            rest = after;
+                        }
+                    }
+                    "text" | "mathrm" | "textbf" | "mathbf" | "operatorname" | "boxed" => {
+                        if let Some((inner, r)) = group(after) {
+                            out.push(' ');
+                            out.push_str(&if name == "boxed" {
+                                spoken_math(inner)
+                            } else {
+                                inner.to_string()
+                            });
+                            out.push(' ');
+                            rest = r;
+                        } else {
+                            rest = after;
+                        }
+                    }
+                    _ => {
+                        let word = match name.as_str() {
+                            "times" | "cdot" | "ast" => " times ",
+                            "div" => " divided by ",
+                            "pm" => " plus or minus ",
+                            "le" | "leq" => " is less than or equal to ",
+                            "ge" | "geq" => " is greater than or equal to ",
+                            "neq" | "ne" => " is not equal to ",
+                            "approx" => " is about ",
+                            "pi" => " pi ",
+                            "infty" => " infinity ",
+                            "degree" | "circ" => " degrees ",
+                            "percent" => " percent ",
+                            "alpha" | "beta" | "gamma" | "theta" | "lambda" | "sigma" | "mu"
+                            | "delta" | "omega" => {
+                                out.push(' ');
+                                out.push_str(&name);
+                                out.push(' ');
+                                ""
+                            }
+                            _ if name.is_empty() => {
+                                // "\%", "\," and other escaped symbols.
+                                if let Some(r) = after.strip_prefix('%') {
+                                    rest = r;
+                                    out.push_str(" percent ");
+                                    continue;
+                                }
+                                " "
+                            }
+                            _ => " ",
+                        };
+                        out.push_str(word);
+                        rest = if name.is_empty() {
+                            &after[after.chars().next().map_or(0, char::len_utf8)..]
+                        } else {
+                            after
+                        };
+                    }
+                }
+            }
+            '^' => {
+                let Some((power, r)) = group(&rest[1..]) else {
+                    rest = &rest[1..];
+                    continue;
+                };
+                out.push_str(match power.trim() {
+                    "2" => " squared ",
+                    "3" => " cubed ",
+                    _ => "",
+                });
+                if !matches!(power.trim(), "2" | "3") {
+                    out.push_str(&format!(" to the power of {} ", spoken_math(power)));
+                }
+                rest = r;
+            }
+            '_' => {
+                if let Some((sub, r)) = group(&rest[1..]) {
+                    out.push_str(&format!(" sub {} ", spoken_math(sub)));
+                    rest = r;
+                } else {
+                    rest = &rest[1..];
+                }
+            }
+            '=' => {
+                out.push_str(" equals ");
+                rest = &rest[1..];
+            }
+            '+' => {
+                out.push_str(" plus ");
+                rest = &rest[1..];
+            }
+            '-' | '−' => {
+                out.push_str(" minus ");
+                rest = &rest[c.len_utf8()..];
+            }
+            '/' => {
+                out.push_str(" divided by ");
+                rest = &rest[1..];
+            }
+            '<' => {
+                out.push_str(" is less than ");
+                rest = &rest[1..];
+            }
+            '>' => {
+                out.push_str(" is greater than ");
+                rest = &rest[1..];
+            }
+            '×' | '·' => {
+                out.push_str(" times ");
+                rest = &rest[c.len_utf8()..];
+            }
+            '{' | '}' | '&' => {
+                out.push(' ');
+                rest = &rest[1..];
+            }
+            _ => {
+                out.push(c);
+                rest = &rest[c.len_utf8()..];
+            }
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn is_emoji(c: char) -> bool {
@@ -753,6 +1000,26 @@ mod tests {
         );
         assert_eq!(speakable("- First item"), "First item");
         assert_eq!(speakable("See https://example.com now"), "See a link now");
+    }
+    #[test]
+    fn math_is_read_as_words() {
+        assert_eq!(speakable("* $6 \\times 6 = 36$"), "6 times 6 equals 36");
+        assert_eq!(speakable("$$ 36 + 36 = 72 $$"), "36 plus 36 equals 72");
+        assert_eq!(speakable("### ✅ Final Answer: **72**"), "Final Answer: 72");
+        assert_eq!(
+            speakable("So \\(\\frac{1}{2} x^2\\) and \\[\\sqrt{9} = 3\\]"),
+            "So 1 over 2 x squared and the square root of 9 equals 3"
+        );
+        assert_eq!(speakable("It costs $5 and $10."), "It costs $5 and $10.");
+        assert_eq!(
+            spoken_math("a^{10} - b_1"),
+            "a to the power of 10 minus b sub 1"
+        );
+        assert_eq!(spoken_math("50\\%"), "50 percent");
+        let mut s = Sentences::default();
+        let mut said = s.push("**Step 3:**\n$$\n36 + 36 = 72\n$$\nDone. ");
+        said.extend(s.finish());
+        assert_eq!(said, vec!["Step 3:", "36 plus 36 equals 72", "Done."]);
     }
     #[test]
     fn streamed_text_is_spoken_sentence_by_sentence() {

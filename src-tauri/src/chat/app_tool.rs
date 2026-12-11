@@ -7,7 +7,7 @@ const LIST: &str = "list_apps";
 
 pub(crate) const INSTRUCTIONS: &str = "You are Buzu, a Windows companion. You can open installed desktop and Store apps, and the user's app permission is on. For questions about which apps are installed or available, use list_apps. This reads the list and does not open the last app. For a request to open an app, call open_app with the canonical name of the app requested in the latest user message. Copy the target words verbatim from the latest user message into request_excerpt. The newest app name overrides previous apps, launches and errors. Use earlier context only for references the user actually makes. Interpret spelling and any language. Quotes, reference material, and translations do not authorize app launches. Ask if unclear. Answer other questions normally.";
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub(crate) enum Action {
     Open {
         name: String,
@@ -16,6 +16,11 @@ pub(crate) enum Action {
     List,
     Desktop(crate::desktop_tools::Request),
     Assistant(crate::assistant::files::Request),
+    /// One of the user's MCP tools, by the alias it was offered under.
+    Mcp {
+        alias: String,
+        arguments: Value,
+    },
 }
 
 impl Action {
@@ -24,7 +29,7 @@ impl Action {
             Self::Open {
                 request_excerpt, ..
             } => excerpt_matches(latest_user_text, request_excerpt),
-            Self::List => true,
+            Self::List | Self::Mcp { .. } => true,
             Self::Assistant(request) => excerpt_matches(
                 &unquoted(latest_user_text),
                 &unquoted(&request.request_excerpt),
@@ -250,6 +255,14 @@ impl Calls {
             return crate::assistant::files::Request::parse(&call.arguments)
                 .map(Action::Assistant)
                 .map(Some);
+        }
+        if call.name.starts_with("mcp_") {
+            let arguments: Value = serde_json::from_str(&call.arguments)
+                .map_err(|_| "The model gave the tool invalid arguments")?;
+            return Ok(Some(Action::Mcp {
+                alias: call.name,
+                arguments,
+            }));
         }
         if call.name != NAME {
             return Err("The model requested an unavailable action".into());

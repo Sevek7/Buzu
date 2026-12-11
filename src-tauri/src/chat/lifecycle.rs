@@ -114,7 +114,7 @@ pub fn schedule_cleanup(app: AppHandle) {
         storage::list(&s.root).ok().and_then(|list| {
             list.into_iter()
                 .filter(|c| Some(c.id.as_str()) != active.as_deref())
-                .map(|c| policy::expiry(c.updated, p.retention_days))
+                .map(|c| policy::expiry(c.updated, policy::days_for(&c.kind, p.retention_days)))
                 .min()
         })
     };

@@ -15,8 +15,6 @@ const kind = ref<'focus' | 'reminder'>('reminder');
 const onScreen = ref(false);
 const busy = ref(false);
 const error = ref('');
-const unreadOnly = ref(false);
-const notices = computed(() => inbox.value?.items.filter(notice => !unreadOnly.value || !notice.read) ?? []);
 const reminders = computed(() => [...(settings.value?.reminders ?? [])].sort((a,b) => a.dueAt-b.dueAt));
 watch(() => settings.value?.preferences, (value, previous) => {
   if (value && JSON.stringify(value) !== JSON.stringify(previous)) preferences.value = { ...value };
@@ -83,24 +81,8 @@ async function showClockPreview() {
       </div>
     </form>
   </SettingsGroup>
-  <SettingsGroup title="Inbox" icon="notifications">
-    <div class="context-row context-inbox-tools">
-      <label class="context-check"><input v-model="unreadOnly" type="checkbox"> Unread only</label>
-      <button :disabled="!inbox?.unread||busy" @click="apply({action:'readAll'})">Mark all read</button>
-    </div>
-    <p v-if="!notices.length" class="group-intro">{{unreadOnly ? 'No unread notifications.' : 'No notifications yet.'}}</p>
-    <ul v-else class="context-list">
-      <li v-for="notice in notices" :key="notice.id" :class="{ 'context-unread': !notice.read }">
-        <div class="context-row"><strong dir="auto">{{notice.title}}</strong><time>{{contextDate.format(notice.createdAt)}}</time></div>
-        <p dir="auto">{{notice.detail}}</p>
-        <div class="context-row context-notice-tools">
-          <small dir="auto">{{notice.source}}</small>
-          <button v-if="!notice.read" :disabled="busy" @click="apply({action:'read',id:notice.id})">Mark read</button>
-          <button v-if="notice.reminder" :disabled="busy" @click="apply({action:'snooze',id:notice.id})">Snooze 10 min</button>
-          <button :disabled="busy" @click="apply({action:'dismiss',id:notice.id})">Dismiss</button>
-        </div>
-      </li>
-    </ul>
+  <SettingsGroup title="Notifications" icon="notifications">
+    <p class="group-intro">Your reminders and notices now live on the island: click the <strong>bell</strong> next to the gear (or the bell badge on the collapsed island). Buzu keeps the last 10 and deletes older ones. {{inbox?.unread ? `${inbox.unread} unread right now.` : 'Nothing unread right now.'}}</p>
   </SettingsGroup>
   <SettingsGroup title="Reminders & focus" icon="performance">
     <div class="button-row">

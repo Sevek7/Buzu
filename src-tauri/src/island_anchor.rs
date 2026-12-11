@@ -108,6 +108,7 @@ pub fn place(
             width: 420.,
             height: 64.,
             radius: 24.,
+            glow: 0.,
         }
     } else {
         compact
@@ -125,6 +126,7 @@ pub fn place(
                 compact.height
             },
             compact.radius,
+            compact.glow,
         )?;
     }
     let target = (!s.peeked && s.visible).then(|| compact.bounds(point, size, scale));

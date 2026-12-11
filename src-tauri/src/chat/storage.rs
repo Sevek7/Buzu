@@ -72,6 +72,12 @@ pub struct Message {
     pub status: String,
     pub provider: String,
     pub model: String,
+    /// How many of Buzu's memories the reply was given (shown under it).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub memories: u8,
+}
+fn is_zero(n: &u8) -> bool {
+    *n == 0
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -80,13 +86,62 @@ pub struct Conversation {
     pub title: String,
     pub updated: u64,
     pub messages: Vec<Message>,
+    /// "" for typed chats, "voice" for a voice request the model answered
+    /// (kept apart and cleared sooner), "quick" for an instant command, which
+    /// is never saved as a chat.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
 }
+pub const VOICE: &str = "voice";
+pub const QUICK: &str = "quick";
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
     pub id: String,
     pub title: String,
     pub updated: u64,
+    pub kind: String,
+}
+
+/// Instant voice/typed commands: a small log instead of one chat each.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickEntry {
+    pub at: u64,
+    pub text: String,
+    pub reply: String,
+    pub ok: bool,
+}
+pub const QUICK_KEEP: usize = 50;
+pub const QUICK_HOURS: u64 = 24;
+fn quick_file(root: &Path) -> std::path::PathBuf {
+    root.join("quick-commands.json")
+}
+/// The log's entries, newest first, without those older than a day.
+pub fn quick_log(root: &Path, time: u64) -> Vec<QuickEntry> {
+    let mut list: Vec<QuickEntry> = fs::read(quick_file(root))
+        .ok()
+        .filter(|b| b.len() < 1_000_000)
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    list.retain(|e| e.at.saturating_add(QUICK_HOURS * 3_600_000) > time);
+    list.sort_by_key(|e| std::cmp::Reverse(e.at));
+    list.truncate(QUICK_KEEP);
+    list
+}
+pub fn quick_add(root: &Path, entry: QuickEntry) -> Result<(), String> {
+    let mut list = quick_log(root, entry.at);
+    list.insert(0, entry);
+    list.truncate(QUICK_KEEP);
+    write(&quick_file(root), &list)
+}
+pub fn quick_clear(root: &Path) -> Result<(), String> {
+    match fs::remove_file(quick_file(root)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err("Cannot clear the quick commands log".into())
+        }
+        _ => Ok(()),
+    }
 }
 pub fn write<T: Serialize>(path: &Path, data: &T) -> Result<(), String> {
     fs::create_dir_all(path.parent().ok_or("Invalid storage path")?)
@@ -191,6 +246,7 @@ pub fn list(root: &Path) -> Result<Vec<Summary>, String> {
                         id: c.id,
                         title: c.title,
                         updated: c.updated,
+                        kind: c.kind,
                     })
                 }
             }
@@ -253,6 +309,32 @@ mod tests {
         assert!(valid_id("chat-123").is_ok());
     }
     #[test]
+    fn quick_log_keeps_a_day_and_fifty_entries() {
+        let root =
+            std::env::temp_dir().join(format!("buzu-quick-{}-{}", std::process::id(), now()));
+        let hour = 3_600_000;
+        for i in 0..60u64 {
+            quick_add(
+                &root,
+                QuickEntry {
+                    at: 100 * hour + i,
+                    text: format!("mute {i}"),
+                    reply: "Sound muted.".into(),
+                    ok: true,
+                },
+            )
+            .unwrap();
+        }
+        let list = quick_log(&root, 100 * hour + 60);
+        assert_eq!(list.len(), QUICK_KEEP);
+        assert_eq!(list[0].text, "mute 59");
+        assert!(quick_log(&root, 125 * hour).is_empty());
+        quick_clear(&root).unwrap();
+        quick_clear(&root).unwrap();
+        assert!(quick_log(&root, 0).is_empty());
+        let _ = fs::remove_dir_all(root);
+    }
+    #[test]
     fn renaming_a_chat_preserves_its_retention_timestamp() {
         let root =
             std::env::temp_dir().join(format!("buzu-chat-title-{}-{}", std::process::id(), now()));
@@ -261,6 +343,7 @@ mod tests {
             title: "Original".into(),
             updated: 1234,
             messages: vec![],
+            kind: String::new(),
         };
         save_conversation(&root, &chat).unwrap();
         assert!(rename_conversation(&root, &chat.id, " \n ").is_err());
@@ -281,6 +364,7 @@ mod tests {
             content: "hello".into(),
             provider: "local".into(),
             model: "test".into(),
+            memories: 0,
         };
         let c = Conversation {
             id: "test".into(),
@@ -292,6 +376,7 @@ mod tests {
                 m("user", "complete"),
                 m("assistant", "complete"),
             ],
+            kind: String::new(),
         };
         assert_eq!(context(&c).len(), 2);
     }

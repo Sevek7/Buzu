@@ -41,9 +41,11 @@ if (new URLSearchParams(location.search).has('flash')) {
   });
   addEventListener('keydown', event => { if (event.key === 'Escape') finish(null); });
   addEventListener('contextmenu', event => { event.preventDefault(); finish(null); });
-  // Switching away cancels, but only once the overlay has had focus.
+  // Switching away cancels, but only once the overlay has had focus. With one
+  // overlay per monitor, clicking another monitor's overlay is not switching away.
+  const multi = new URLSearchParams(location.search).has('multi');
   let focused = document.hasFocus();
   addEventListener('focus', () => { focused = true; });
-  addEventListener('blur', () => { if (focused) finish(null); });
+  addEventListener('blur', () => { if (focused && !multi) finish(null); });
   focus();
 }

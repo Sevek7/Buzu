@@ -390,7 +390,11 @@ async fn flash(app: &AppHandle, rect: Rect) {
     tokio::time::sleep(Duration::from_millis(650)).await;
     let _ = window.destroy();
 }
-/// Lets the user draw the area on the monitor under the pointer (Esc cancels).
+/// Lets the user draw the area on any monitor (Esc cancels). One overlay per
+/// monitor, each at that monitor's own position and scale: a single window
+/// across monitors with different DPI would get one scale factor and the drawn
+/// area would land in the wrong place. The expanded island steps aside while
+/// drawing and comes back for the answer.
 pub(crate) async fn draw(app: &AppHandle) -> Result<Rect, String> {
     let service = app.state::<super::Service>();
     if crate::snapshot(app).settings.companion.privacy {
@@ -405,48 +409,76 @@ pub(crate) async fn draw(app: &AppHandle) -> Result<Rect, String> {
         *snip = Some(sender);
     }
     let forget = || drop(service.snip.lock().unwrap().take());
-    let cursor = match app.cursor_position() {
-        Ok(cursor) => cursor,
-        Err(error) => {
-            forget();
-            return Err(error.to_string());
-        }
-    };
-    let monitor = match app
-        .monitor_from_point(cursor.x, cursor.y)
-        .ok()
-        .flatten()
-        .or_else(|| app.primary_monitor().ok().flatten())
-    {
-        Some(monitor) => monitor,
-        None => {
-            forget();
-            return Err("No monitor found".into());
-        }
-    };
-    let window = match overlay(app, SNIP, "") {
-        Ok(window) => window,
-        Err(error) => {
-            forget();
-            return Err(error);
-        }
-    };
-    let shown = (|| -> tauri::Result<()> {
-        window.set_position(*monitor.position())?;
-        window.set_size(*monitor.size())?;
-        window.show()?;
-        window.set_focus()
-    })();
-    if let Err(error) = shown {
-        let _ = window.destroy();
+    let cursor = app.cursor_position().ok();
+    let mut monitors = app.available_monitors().unwrap_or_default();
+    if monitors.is_empty() {
+        monitors.extend(app.primary_monitor().ok().flatten());
+    }
+    if monitors.is_empty() {
         forget();
-        return Err(error.to_string());
+        return Err("No monitor found".into());
+    }
+    let expanded = crate::snapshot(app).expanded;
+    if expanded {
+        let _ = crate::set_panel(app, false, false);
+    }
+    let multi = if monitors.len() > 1 { "?multi" } else { "" };
+    let mut windows = Vec::new();
+    let mut focus = None;
+    for (index, monitor) in monitors.iter().enumerate() {
+        let shown = overlay(app, &format!("{SNIP}-{index}"), multi).and_then(|window| {
+            (|| -> tauri::Result<()> {
+                window.set_position(*monitor.position())?;
+                window.set_size(*monitor.size())?;
+                window.show()
+            })()
+            .map_err(|e| e.to_string())?;
+            Ok(window)
+        });
+        match shown {
+            Ok(window) => {
+                let (position, size) = (monitor.position(), monitor.size());
+                let under_pointer = cursor.is_some_and(|c| {
+                    c.x >= position.x as f64
+                        && c.y >= position.y as f64
+                        && c.x < position.x as f64 + size.width as f64
+                        && c.y < position.y as f64 + size.height as f64
+                });
+                if under_pointer || focus.is_none() {
+                    focus = Some(windows.len());
+                }
+                windows.push(window);
+            }
+            Err(error) => {
+                crate::problem_report::warn("explain", format!("overlay {index}: {error}"))
+            }
+        }
+    }
+    if windows.is_empty() {
+        forget();
+        if expanded {
+            let _ = crate::set_panel(app, true, false);
+        }
+        return Err("Couldn't open the drawing overlay".into());
+    }
+    if let Some(index) = focus {
+        let _ = windows[index].set_focus();
     }
     let answer = tokio::time::timeout(Duration::from_secs(60), receiver).await;
-    let _ = window.destroy();
+    for window in windows {
+        let _ = window.destroy();
+    }
     forget();
-    // Let the overlay leave the screen before anything reads it.
+    // Let the overlays leave the screen before anything reads it.
     tokio::time::sleep(Duration::from_millis(150)).await;
+    if expanded {
+        // Back after the picture is taken, so the island is not in it.
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            let _ = crate::set_panel(&handle, true, false);
+        });
+    }
     match answer {
         Ok(Ok(Some(rect))) => Ok(rect),
         Ok(Ok(None)) => Err("Cancelled".into()),
@@ -459,7 +491,11 @@ pub(crate) fn assistant_snip_result(
     window: WebviewWindow,
     rect: Option<SnipRect>,
 ) -> Result<(), String> {
-    if window.label() != SNIP {
+    if !window
+        .label()
+        .strip_prefix(SNIP)
+        .is_some_and(|rest| rest.starts_with('-'))
+    {
         return Err("This command belongs to the Explain this overlay".into());
     }
     let scale = window.scale_factor().map_err(|e| e.to_string())?;

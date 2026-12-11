@@ -1,6 +1,7 @@
 //! Long-lived, killable wake-word listener. The microphone audio stays in this
-//! process's memory only: it streams into sherpa-onnx keyword spotting and is
-//! dropped chunk by chunk. Nothing is recorded, saved or sent anywhere. The
+//! process's memory only: it streams into Buzu's own trained wake word model
+//! (sherpa-onnx keyword spotting only if that cannot load) and is dropped
+//! chunk by chunk. Nothing is recorded, saved or sent anywhere. The
 //! process exits on the first detection, so the microphone closes before the
 //! (separate) command recording starts.
 use serde::{Deserialize, Serialize};
@@ -163,11 +164,36 @@ fn engine_present() -> Result<(), String> {
     Ok(())
 }
 
+/// Buzu's own model first; the open-vocabulary spotter is a fallback.
+#[cfg(windows)]
+enum Listener {
+    Own(Box<super::oww::engine::Spotter>),
+    Fallback(engine::Spotter),
+}
+#[cfg(windows)]
+impl Listener {
+    fn open(input: &Input) -> Result<Self, String> {
+        engine_present()?;
+        match super::oww::engine::Spotter::new(input.sensitivity, &input.folder) {
+            Ok(own) => Ok(Self::Own(Box::new(own))),
+            Err(e) => {
+                eprintln!("wake: own model unavailable ({e}); using the keyword spotter");
+                super::model::verify(&input.folder)?;
+                Ok(Self::Fallback(engine::Spotter::new(input)?))
+            }
+        }
+    }
+    fn feed(&mut self, samples: &[f32]) -> Option<String> {
+        match self {
+            Self::Own(s) => s.feed(samples),
+            Self::Fallback(s) => s.feed(samples),
+        }
+    }
+}
+
 #[cfg(windows)]
 fn run(input: Input) -> Result<(), String> {
-    super::model::verify(&input.folder)?;
-    engine_present()?;
-    let mut spotter = engine::Spotter::new(&input)?;
+    let mut spotter = Listener::open(&input)?;
     if let Some(pcm) = &input.pcm {
         if pcm.len() > 600 * RATE || pcm.iter().any(|x| !x.is_finite()) {
             return Err("Invalid test audio".into());

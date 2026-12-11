@@ -43,6 +43,16 @@ pub fn load(root: &Path) -> Result<Policy, String> {
 pub fn expiry(updated: u64, days: u16) -> u64 {
     updated.saturating_add(u64::from(days) * DAY_MS)
 }
+/// Voice requests the model answered are cleared after a week (sooner if
+/// the chat policy is shorter), unless the user keeps the chat.
+pub const VOICE_DAYS: u16 = 7;
+pub fn days_for(kind: &str, days: u16) -> u16 {
+    if kind == storage::VOICE {
+        days.min(VOICE_DAYS)
+    } else {
+        days
+    }
+}
 pub fn candidates(
     root: &Path,
     p: &Policy,
@@ -51,7 +61,10 @@ pub fn candidates(
 ) -> Result<Vec<String>, String> {
     Ok(storage::list(root)?
         .into_iter()
-        .filter(|c| Some(c.id.as_str()) != active && expiry(c.updated, p.retention_days) <= time)
+        .filter(|c| {
+            Some(c.id.as_str()) != active
+                && expiry(c.updated, days_for(&c.kind, p.retention_days)) <= time
+        })
         .map(|c| c.id)
         .collect())
 }
@@ -109,6 +122,7 @@ mod tests {
                     title: id.into(),
                     updated,
                     messages: vec![],
+                    kind: String::new(),
                 },
             )
             .unwrap();

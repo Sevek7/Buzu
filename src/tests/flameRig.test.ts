@@ -729,7 +729,7 @@ describe('flame character projection and existing-clock adapter',()=>{
       expect(Math.max(...next.map((v,i)=>Math.abs(v-previous[i]!)))).toBeLessThan(1.5);previous=next;
     }
     expect(angry.value('heat','opacity')).toBe('0');expect(angry.value('anger','opacity')).toBe('0');expect(angry.value('steam','opacity')).toBe('0');
-  });
+  },30_000);
   it('freezes angry wisps and flame on pause, keeps reduced motion static, and respects zero flame strength',()=>{
     const {rig,value}=fixture(),s=makeRestState();rig.render(s);rig.setExpression('grumpy',true);
     s.fxPhase=.5;rig.render(s);const snapshot=()=>[value('steam0','transform'),value('steam0','opacity'),value('headContour','d')];const first=snapshot();

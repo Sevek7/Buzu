@@ -1591,6 +1591,14 @@ async function restoreWindowsTaskbar() {
   }
 }
 
+async function openClipboard() {
+  try {
+    await changeSurface(null);
+    await invoke('clipboard_open');
+  } catch (cause) {
+    fail(cause);
+  }
+}
 async function openSystemFlyout(flyout: SystemFlyout) {
   if (openingFlyout.value || switching.value) return;
   openingFlyout.value = true;
@@ -2322,6 +2330,10 @@ onBeforeUnmount(() => {
         </button>
         <div class="dock-system" role="group" aria-label="Windows system controls">
           <div class="dock-indicators">
+            <button type="button" class="system-control dock-clipboard" aria-label="Clipboard history"
+              title="Clipboard history" @click="openClipboard">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3H9zM9 4.5H6.5A1.5 1.5 0 0 0 5 6v13.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H15M8.5 11h7m-7 4h5"/></svg>
+            </button>
             <button ref="trayTrigger" type="button" class="system-control" aria-label="System tray"
               :aria-expanded="surface === 'tray'" title="System tray" @click="toggle('tray')">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>

@@ -211,6 +211,7 @@ const DESKTOP: &[&str] = &[
     "quickPass",
     "fullscreenPeek",
     "autoGameMode",
+    "gameApps",
     "gamePerformance",
     "gameMetrics",
     "profilesEnabled",

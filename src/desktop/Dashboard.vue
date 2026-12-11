@@ -27,14 +27,17 @@ import IslandIcon from './IslandIcon.vue';
 import DashboardIcon from './DashboardIcon.vue';
 import ContextNotifications from './ContextNotifications.vue';
 import ContextIntegrations from './ContextIntegrations.vue';
+import McpServers from './McpServers.vue';
 import ContextMemory from './ContextMemory.vue';
 import AboutYou from './AboutYou.vue';
 import PomodoroSettings from './PomodoroSettings.vue';
+import CheckinSettings from './CheckinSettings.vue';
 import NotificationReactions from './NotificationReactions.vue';
 import WidgetSettings from './WidgetSettings.vue';
 import UpdateSettings from './UpdateSettings.vue';
 import WhatsNew from './WhatsNew.vue';
 import SettingsBackup from './SettingsBackup.vue';
+import ClipboardSettings from './ClipboardSettings.vue';
 import ReportProblem from './ReportProblem.vue';
 import {whatsNewDecision} from './whatsNew';
 import {appVersion} from 'virtual:buzu-release-notes';
@@ -130,7 +133,7 @@ const startWithWindows = ref<boolean | null>(null);
 const startupBusy = ref(false);
 /** Executable Windows starts at sign-in, when it is not this running copy. */
 const startupPath = ref('');
-const startupHelp = (base: string) => startupPath.value ? `${base} Starts: ${startupPath.value}` : base;
+const startupHelp = (base: string) => startupPath.value ? `${base} Starts ${startupPath.value}` : base;
 const startupDisabled = computed(() => !native || startWithWindows.value === null || startupBusy.value);
 const taskbarWindowBehavior = computed(() => {
   const { smartHide, floatOverWindows } = settings.value.taskbar;
@@ -144,7 +147,7 @@ const taskbarWindowChoices = [
 const taskbarWindowHelp = {
   reserve: 'Maximized apps leave space for the taskbar.',
   float: 'The taskbar sits above apps without shrinking their workspace.',
-  hide: 'Move the pointer to the taskbar’s screen edge to reveal it.',
+  hide: 'Stays above normal and maximized windows. Steps aside only for full-screen apps and videos; move the pointer to the screen edge to bring it back.',
 };
 const backup=ref<SettingsPatch|null>(null),backupError=ref(''),importing=ref(false),fileInput=ref<HTMLInputElement>();
 const changes=computed(()=>backup.value?changedSettings(settings.value,backup.value):[]);
@@ -177,7 +180,7 @@ function openFirstResult() {
   if (searching.value && matches.value[0]) void navigate(matches.value[0].id);
 }
 async function command(name:string,args?:Record<string,unknown>){error.value='';try{if(native)await invoke(name,args);else if(name==='desktop_visibility')session.accept({...snapshot.value,visible:!!args?.visible,peeked:false});else if(name==='desktop_peek')session.accept({...snapshot.value,peeked:!!args?.peeked});else if(name==='desktop_audition')notice.value='Expression previews play on the native Buzu island.';}catch(e){if(!disposed)error.value=String(e);}}
-interface WindowsStartupStatus { enabled: boolean; path: string | null; current: boolean }
+interface WindowsStartupStatus { enabled: boolean; path: string | null; current: boolean; installed?: string | null }
 async function updateWindowsStartup(enabled?: boolean) {
   if (!native || startupBusy.value) return;
   startupBusy.value = true;
@@ -186,7 +189,8 @@ async function updateWindowsStartup(enabled?: boolean) {
     const status = await invoke<WindowsStartupStatus>('desktop_startup', { enabled });
     if (!disposed) {
       startWithWindows.value = status.enabled;
-      startupPath.value = status.path && !status.current ? status.path : '';
+      // Sign-in starts the installed Buzu; a test copy says so instead of taking over.
+      startupPath.value = status.path && !status.current ? (status.installed && status.path.toLowerCase() === status.installed.toLowerCase() ? `the installed Buzu (${status.path}).` : `${status.path}.`) : '';
     }
   } catch (cause) {
     if (!disposed) error.value = String(cause);
@@ -206,6 +210,9 @@ function setColor(color:string|null){const next={...prefs.value.colors};if(color
 async function chooseMonitor(value:unknown){try{await session.update({monitor:value,'island.offsetX':0,'island.offsetY':12});}catch{/* Session displays the failure. */}}
 function keydown(event:KeyboardEvent){
  if(section.value==='chat')return;
+ // A shortcut is recorded only while its button has focus: clicking the search
+ // box (or anything else) ends recording instead of swallowing every key.
+ if(recording.value&&!(document.activeElement as HTMLElement|null)?.closest('.shortcut-recorder'))recording.value=false;
  if(recording.value){event.preventDefault();event.stopPropagation();if(event.key==='Escape'){recording.value=false;return;}if(event.repeat)return;const chord=shortcutFromEvent(event);if(chord){recording.value=false;edit('island.shortcut',chord);shortcutHint.value='';}else shortcutHint.value='Use Ctrl, Alt or Win with a letter, number or F1–F12.';return;}
  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();search.value?.focus();}
  if(event.key==='Escape'&&query.value){query.value='';event.preventDefault();}
@@ -313,7 +320,7 @@ onBeforeUnmount(()=>{disposed=true;offSection?.();offDisplays?.();session.stop()
    <nav id="dashboard-navigation" aria-label="Dashboard sections" :class="{open:navigationOpen}">
     <div v-for="group in navigation" :key="group.label" class="dashboard-nav-group">
      <p>{{group.label}}</p>
-     <button v-for="item in group.items" :key="item.id" :aria-current="!searching&&section===item.id?'page':undefined" @click="navigate(item.id)">
+     <button v-for="item in group.items" :key="item.id" :title="item.title" :aria-current="!searching&&section===item.id?'page':undefined" @click="navigate(item.id)">
       <DashboardIcon :name="item.id"/><span>{{item.title}}</span>
      </button>
     </div>
@@ -417,7 +424,7 @@ onBeforeUnmount(()=>{disposed=true;offSection?.();offDisplays?.();session.stop()
       </SettingsGroup>
       <PlacementControls :snapshot="snapshot" :native="native" section="layout" @edit="edit" @command="command"/>
       <SettingsGroup title="Opening the island" icon="layout"><PreferenceControl label="Open with" kind="select" :value="settings.island.activation" :options="activationModes" @change="edit('island.activation',$event)"/>
-       <div class="preference-row"><div class="preference-copy"><span>Global shortcut</span><p>Available from any app. Set the recording shortcut in Voice &amp; Audio.</p></div><button class="shortcut-recorder" :class="{recording}" :aria-pressed="recording" @click="recording=!recording">{{recording?'Press a shortcut…':settings.island.shortcut}}</button></div>
+       <div class="preference-row"><div class="preference-copy"><span>Global shortcut</span><p>Available from any app. Set the recording shortcut in Voice &amp; Audio.</p></div><button class="shortcut-recorder" :class="{recording}" :aria-pressed="recording" @click="recording=!recording" @blur="recording=false">{{recording?'Press a shortcut…':settings.island.shortcut}}</button></div>
        <p v-if="recording||shortcutHint" class="inline-note">{{shortcutHint||'Use Ctrl, Alt or Win with a letter, number or F1–F12. Esc cancels.'}}</p><p v-if="native&&!snapshot.shortcutAvailable" class="inline-note warning">This shortcut is reserved. Choose another; the tray and click controls remain available.</p>
       </SettingsGroup>
       <SettingsGroup title="Shape & placement" icon="layout"><PreferenceControl label="Maximum compact width" help="The island stays small when idle and uses more room for media and reminders." kind="range" :value="settings.island.width" :min="224" :max="360" :step="4" @change="edit('island.width',$event)"/><PreferenceControl label="Corners" kind="select" :value="settings.island.shape" :options="[{id:'capsule',label:'Capsule'},{id:'rounded',label:'Soft corners'}]" @change="edit('island.shape',$event)"/>
@@ -488,6 +495,7 @@ onBeforeUnmount(()=>{disposed=true;offSection?.();offDisplays?.();session.stop()
       <p v-if="prefs.privacy" class="group-intro">Turn Privacy Shield off to open the inbox and manage reminders.</p>
       <ContextNotifications v-else-if="ready"/>
       <PomodoroSettings v-if="ready&&!prefs.privacy"/>
+      <CheckinSettings v-if="ready&&!prefs.privacy"/>
       <NotificationReactions v-if="ready"/>
       <WidgetSettings v-if="ready&&!prefs.privacy" :prefs="prefs" @edit="edit"/>
       <SettingsGroup title="Beside Buzu" icon="notifications"><PreferenceControl label="Compact card" help="One card at a time. Selecting a card never expands the island." kind="select" :value="prefs.card" :options="cards" @change="edit('companion.card',$event)"/></SettingsGroup>
@@ -508,6 +516,7 @@ onBeforeUnmount(()=>{disposed=true;offSection?.();offDisplays?.();session.stop()
       <SettingsGroup title="Privacy Shield" icon="privacy"><PreferenceControl label="Hide personal context" help="Hides contextual text, silences Buzu and stops active chat, voice and computer actions." :value="prefs.privacy" @change="edit('companion.privacy',$event)"/></SettingsGroup>
       <ChatPolicySettings mode="retention"/>
       <ContextMemory v-if="ready&&!prefs.privacy"/>
+      <ClipboardSettings v-if="native"/>
       <SettingsBackup v-if="native" :settings="settings" :pending="pending" :privacy="prefs.privacy" :update="session.update"/>
       <SettingsGroup v-else title="Backup & restore" icon="privacy"><p class="group-intro">Browser preview: move appearance and behavior preferences only. The Windows app backs up everything to a file.</p><div class="button-row"><button @click="download">Export settings</button><button @click="fileInput?.click()">Import settings</button><input ref="fileInput" class="visually-hidden" type="file" accept="application/json,.json" aria-label="Choose settings file" @change="readBackup"></div>
        <p v-if="backupError" role="alert" class="inline-note warning">{{backupError}}</p>
@@ -525,7 +534,7 @@ onBeforeUnmount(()=>{disposed=true;offSection?.();offDisplays?.();session.stop()
      <template v-else-if="current.id==='models'"><ModelSettings v-if="!prefs.privacy"/><p v-else>Turn Privacy Shield off to configure models.</p></template>
      <template v-else-if="current.id==='integrations'">
       <p v-if="prefs.privacy" class="group-intro">Turn Privacy Shield off to manage context sources.</p>
-      <ContextIntegrations v-else-if="ready"/>
+      <template v-else-if="ready"><McpServers v-if="native"/><ContextIntegrations/></template>
      </template>
      <template v-else-if="current.id==='actions'">
       <p v-if="prefs.privacy" class="group-intro">Turn Privacy Shield off to view recipes and activity.</p>

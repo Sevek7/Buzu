@@ -1,0 +1,41 @@
+/* Formatted chat replies (markdown + KaTeX). Uses the chat's own colors. */
+.chat-message > .md-body { white-space: normal; }
+.md-body > :first-child { margin-top: 0 !important; }
+.md-body > :last-child { margin-bottom: 0 !important; }
+.md-body p { margin: 0 0 .6em !important; font-size: inherit !important; line-height: inherit !important; }
+.md-body h1, .md-body h2, .md-body h3, .md-body h4, .md-body h5, .md-body h6 {
+  margin: .9em 0 .4em !important; line-height: 1.35 !important; font-weight: 650; letter-spacing: 0;
+  color: var(--surface-text, #f3ecfa);
+}
+.md-body h1 { font-size: 1.3em !important; }
+.md-body h2 { font-size: 1.18em !important; }
+.md-body h3 { font-size: 1.08em !important; }
+.md-body h4, .md-body h5, .md-body h6 { font-size: 1em !important; }
+.md-body strong { display: inline !important; font-size: inherit !important; margin: 0 !important; color: var(--surface-text, #fbf6ff) !important; font-weight: 650; }
+.md-body em { font-style: italic; }
+.md-body ul, .md-body ol { margin: .2em 0 .7em !important; padding-left: 1.35em !important; }
+.md-body li { margin: .18em 0; }
+.md-body li::marker { color: var(--panel-gold, #d3b2fa); }
+.md-body li > p { margin: 0 !important; }
+.md-body blockquote { margin: .5em 0 !important; padding: .1em .8em; border-left: 3px solid var(--panel-gold, #d3b2fa); color: var(--panel-muted, #c4b6d1); }
+.md-body hr { border: 0; border-top: 1px solid var(--panel-line, #3a2d46); margin: .9em 0; }
+.md-body a { color: var(--panel-link, #c9aedf); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.md-body a:hover { color: var(--hover-ink, #fff); }
+.md-body :not(pre) > code {
+  font: .9em/1.4 'Cascadia Code', Consolas, monospace; padding: .08em .35em; border-radius: 5px;
+  background: rgb(255 255 255 / .08); color: var(--surface-text, #f0e6f8);
+}
+.md-code { margin: .5em 0 .8em; border: 1px solid var(--panel-line, #3a2d46); border-radius: 9px; overflow: hidden; background: rgb(0 0 0 / .28); }
+.md-code-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 6px 3px 10px; background: rgb(255 255 255 / .05); }
+.md-code-lang { font: 600 .78em/1.6 'Segoe UI', sans-serif; color: var(--panel-muted, #b2a4bd); text-transform: lowercase; }
+.md-copy { margin-left: auto; font-size: .78em !important; padding: 3px 8px !important; border-radius: 6px; color: var(--panel-gold, #e6d2f8) !important; background: transparent !important; }
+.md-copy:hover { background: rgb(255 255 255 / .08) !important; }
+.md-code pre { margin: 0; padding: 9px 11px; overflow-x: auto; scrollbar-width: thin; }
+.md-code code { font: .88em/1.55 'Cascadia Code', Consolas, monospace; white-space: pre; color: var(--surface-text, #efe8f6); }
+.md-table { overflow-x: auto; margin: .5em 0 .8em; scrollbar-width: thin; }
+.md-table table { border-collapse: collapse; font-size: .94em; min-width: 60%; }
+.md-table th, .md-table td { border: 1px solid var(--panel-line, #3a2d46); padding: 5px 9px; text-align: left; vertical-align: top; }
+.md-table th { background: rgb(255 255 255 / .06); font-weight: 650; }
+.md-math { margin: .55em 0 .8em; padding: .45em .7em; overflow-x: auto; overflow-y: hidden; border-radius: 9px; background: rgb(255 255 255 / .04); scrollbar-width: thin; }
+.md-body .katex { font-size: 1.08em; color: var(--surface-text, #f7f0fc); }
+.md-math .katex-display { margin: 0; }

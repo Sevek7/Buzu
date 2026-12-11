@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/media/buzu-020-banner.svg" alt="Buzu 0.2.0 — Hey Buzu: he listens, talks back and runs your taskbar" width="960">
+  <img src="docs/media/buzu-030-banner.svg" alt="Buzu 0.3.0 — his own wake word, smarter voice commands and Explain this anywhere" width="960">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sevek7/Buzu/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/version-0.2.0-ffd27a?style=for-the-badge&labelColor=2a1747" alt="Version 0.2.0"></a>
-  <a href="https://github.com/Sevek7/Buzu/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011-b58cff?style=for-the-badge&logo=windows&logoColor=white&labelColor=2a1747" alt="Windows 10 and 11"></a>
+  <a href="https://github.com/Sevek7/Buzu/releases/tag/v0.3.0"><img src="https://img.shields.io/badge/version-0.3.0-ffd27a?style=for-the-badge&labelColor=2a1747" alt="Version 0.3.0"></a>
+  <a href="https://github.com/Sevek7/Buzu/releases/tag/v0.3.0"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011-b58cff?style=for-the-badge&logo=windows&logoColor=white&labelColor=2a1747" alt="Windows 10 and 11"></a>
   <a href="https://github.com/Sevek7/Buzu/releases"><img src="https://img.shields.io/github/downloads/Sevek7/Buzu/total?style=for-the-badge&color=ff9ad5&labelColor=2a1747" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/AI-runs%20on%20your%20PC-7ee0b8?style=for-the-badge&labelColor=2a1747" alt="AI runs on your PC">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-8ec5ff?style=for-the-badge&labelColor=2a1747" alt="License GPL-3.0"></a>
@@ -20,11 +20,11 @@
 <h3 align="center">🔥 An animated desktop companion, a voice assistant and a smart taskbar for Windows.</h3>
 
 <p align="center">
-  <a href="https://github.com/Sevek7/Buzu/releases/download/v0.2.0/Buzu_0.2.0_x64-setup.exe"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20Download%20Buzu%200.2.0-for%20Windows-ffd27a?style=for-the-badge&labelColor=5b2a86" alt="Download Buzu 0.2.0 for Windows" height="42"></a>
+  <a href="https://github.com/Sevek7/Buzu/releases/download/v0.3.0/Buzu_0.3.0_x64-setup.exe"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20Download%20Buzu%200.3.0-for%20Windows-ffd27a?style=for-the-badge&labelColor=5b2a86" alt="Download Buzu 0.3.0 for Windows" height="42"></a>
 </p>
 
 <p align="center">
-  <a href="#-whats-new-in-020">What's new</a> ·
+  <a href="#-whats-new-in-030">What's new</a> ·
   <a href="#%EF%B8%8F-hey-buzu">Hey Buzu</a> ·
   <a href="#-smart-taskbar">Smart Taskbar</a> ·
   <a href="#-meet-buzu">Meet Buzu</a> ·
@@ -35,7 +35,26 @@
 
 ---
 
-## ✨ What's new in 0.2.0
+## ✨ What's new in 0.3.0
+
+| | |
+| --- | --- |
+| 👂 **His own wake word** | “Buzu” is now heard by a small model trained just for his name: it catches more ways of saying it and stays quiet during ordinary talk. |
+| 🗣️ **Smarter voice commands** | “Turn the volume to forty percent”, “set a 5-minute timer”, “skip this song”: said the way people really talk. Short answers stay on the island instead of opening the chat. |
+| 🖼️ **Explain this, anywhere** | Say “Buzu, explain this” or press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>X</kbd>, draw over any monitor and Buzu explains it. |
+| ⌨️ **Dictation out of the box** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>D</kbd> types what you say into the app in front, even with AutoHotkey or PowerToys running. |
+| 🔔 **Notification bell & glow** | Your last 10 reminders and notices in one list. New ones briefly widen the island, unread ones give it a soft glow. |
+| 📋 **Clipboard history** | Text, pictures and files you copy, encrypted on your PC. <kbd>Win</kbd> + <kbd>Alt</kbd> + <kbd>V</kbd>, the Clips tab or “paste the second one”. |
+| 🎮 **Smarter Gaming mode** | Spots Steam and Windows-recognized games and stays completely silent while you play. |
+| 🧩 **MCP tools** | Connect MCP servers and let your local model use their tools, with Ask/Allow/Block for each. |
+| 🧠 **Memory (optional)** | “Buzu, remember that I prefer short answers.” Encrypted, local models only, edit or delete any time. |
+| 💬 **Nicer chat** | Real headings, lists, tables, code with Copy, and math as proper formulas. |
+| 🧭 **Fixes** | The auto-hide taskbar stays visible over maximized windows, “Hey Buzu” works right after start-up, and right-to-left media titles read correctly. |
+
+👉 Full list in the [release notes](https://github.com/Sevek7/Buzu/releases/tag/v0.3.0) and [CHANGELOG](CHANGELOG.md).
+
+<details>
+  <summary><strong>✨ What came in 0.2.0</strong></summary>
 
 <p align="center">
   <img src="docs/media/buzu-020-whats-new.webp" alt="Voice Assistant settings, island widgets and the taskbar setup card in Buzu 0.2.0" width="952">
@@ -54,7 +73,7 @@
 | 🌤️ **Widgets & moods** | Weather, CPU/RAM and a countdown on the island. Buzu greets you and his mood follows the day. |
 | 🔄 **Updates in-app** | Buzu checks GitHub, shows what's new, verifies the checksum and installs on your click. |
 
-👉 Full list in the [release notes](https://github.com/Sevek7/Buzu/releases/tag/v0.2.0) and [CHANGELOG](CHANGELOG.md).
+</details>
 
 ## 🎙️ Hey Buzu
 
@@ -125,14 +144,14 @@ Want the Windows taskbar back? Switch off Buzu Taskbar or press <kbd>Ctrl</kbd> 
 
 ## 📦 Install
 
-1. ⬇️ Download **[Buzu_0.2.0_x64-setup.exe](https://github.com/Sevek7/Buzu/releases/download/v0.2.0/Buzu_0.2.0_x64-setup.exe)** (Windows 10 or 11, x64).
-2. 🔐 Optional: compare its SHA-256 with the `.sha256` file on the [release page](https://github.com/Sevek7/Buzu/releases/tag/v0.2.0).
+1. ⬇️ Download **[Buzu_0.3.0_x64-setup.exe](https://github.com/Sevek7/Buzu/releases/download/v0.3.0/Buzu_0.3.0_x64-setup.exe)** (Windows 10 or 11, x64).
+2. 🔐 Optional: compare its SHA-256 with the `.sha256` file on the [release page](https://github.com/Sevek7/Buzu/releases/tag/v0.3.0).
 3. 🚀 Run it. Windows may show “Windows protected your PC” because the installer isn't code-signed: choose **More info → Run anyway**.
 4. 🎉 Buzu takes you through a short welcome tour.
 
-**First launch:** Buzu downloads his voice (≈334 MiB) and the “Buzu” wake word model (≈17 MiB) in the background, once. Pick a chat model in **Settings → AI Models** and a speech model in **Speech Models**.
+**First launch:** Buzu downloads his voice (≈334 MiB) and the “Buzu” wake word model (≈0.4 MiB) in the background, once. Pick a chat model in **Settings → AI Models** and a speech model in **Speech Models**.
 
-**Already on 0.1.x?** Just install over it, or use **Settings → Updates → Check now**. Your settings stay as they are.
+**Already on 0.2.0 or 0.1.x?** Just install over it, or use **Settings → Updates → Check now**. Your settings stay as they are.
 
 | Requirement | |
 | --- | --- |
@@ -143,7 +162,7 @@ Want the Windows taskbar back? Switch off Buzu Taskbar or press <kbd>Ctrl</kbd> 
 
 ### 🔏 Code signing
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Signing starts with the next release; see the [code signing policy](CODE_SIGNING_POLICY.md).
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Signing starts with a later release once SignPath approves the project (0.3.0 is still unsigned); see the [code signing policy](CODE_SIGNING_POLICY.md).
 
 ## 🔒 Privacy
 
@@ -160,7 +179,7 @@ Read the full [privacy policy](PRIVACY.md).
 
 <details><summary><strong>Is Buzu free?</strong></summary>Yes.</details>
 <details><summary><strong>Does Buzu need the internet?</strong></summary>Only for first-time downloads (voice, wake word, models), weather and update checks. Chat with a local model, voice input and spoken answers work offline.</details>
-<details><summary><strong>Which languages does he understand?</strong></summary>Voice input works in every language your speech model supports. The app and spoken answers are English for now.</details>
+<details><summary><strong>Which languages does he understand?</strong></summary>English for now: voice requests, spoken answers and the app. Typed chat follows the language you write in. More languages come later.</details>
 <details><summary><strong>Can I turn off “Hey Buzu”?</strong></summary>Yes: Settings → Voice Assistant → <strong>Listen for “Buzu”</strong>. You can still use the voice shortcut <kbd>Ctrl</kbd> + <kbd>`</kbd>.</details>
 <details><summary><strong>How do I get my Windows taskbar back?</strong></summary>Switch off Buzu Taskbar in Settings → Taskbar, or press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>F11</kbd>.</details>
 <details><summary><strong>How do updates work?</strong></summary>Buzu reads this repository's latest release. He only downloads the installer when you click <strong>Download and install</strong>, and only installs it if its SHA-256 matches the published checksum.</details>

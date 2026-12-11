@@ -1,8 +1,16 @@
 import {invoke,isTauri} from '@tauri-apps/api/core';
 import {listen,type UnlistenFn} from '@tauri-apps/api/event';
-export interface Message {role:'user'|'assistant';content:string;status:string;provider:string;model:string}
-export interface Conversation {id:string;title:string;updated:number;messages:Message[]}
-export interface Summary {id:string;title:string;updated:number}
+export interface Message {role:'user'|'assistant';content:string;status:string;provider:string;model:string;memories?:number}
+/** kind: '' typed chat, 'voice' a voice request the model answered (cleared after 7 days unless kept), 'quick' an instant command (never saved as a chat). */
+export interface Conversation {id:string;title:string;updated:number;messages:Message[];kind?:string}
+export interface Summary {id:string;title:string;updated:number;kind?:string}
+/** One instant command from the last day (the Quick commands log). */
+export interface QuickEntry {at:number;text:string;reply:string;ok:boolean}
+export const VOICE_DAYS=7;
+/** Typed chats and voice requests are listed apart. */
+export function splitHistory(history:Summary[]):{chats:Summary[];voice:Summary[]}{
+ return {chats:history.filter(c=>c.kind!=='voice'),voice:history.filter(c=>c.kind==='voice')};
+}
 export interface Profile {id:string;model:string;endpoint:string;cloudConsent:boolean;hasKey:boolean}
 export interface Models {selected:string;profiles:Profile[];error?:string|null}
 export interface ModelChoice {provider:string;model?:string}
@@ -14,11 +22,11 @@ export class ChatRequest {
  id='';busy=false;private disposed=false;private unlisten:UnlistenFn|undefined;
  constructor(private transport:ChatTransport,private delta:(s:string)=>void){}
  /** `explain` first lets the user draw an area on screen; the picture goes with this one request only. */
- async start(conversationId:string,text:string,modelChoice?:ModelChoice,explain=false):Promise<Conversation>{
+ async start(conversationId:string,text:string,modelChoice?:ModelChoice,explain=false,voice=false):Promise<Conversation>{
   if(this.disposed||this.busy)throw Error('A reply is already running.');this.busy=true;const id=crypto.randomUUID();this.id=id;
   try{this.unlisten=await this.transport.subscribe(e=>{if(!this.disposed&&this.id===e.requestId&&e.conversationId===conversationId)this.delta(e.text)});
    if(this.disposed)throw Error('Chat closed.');
-   return await this.transport.call<Conversation>('chat_send',{requestId:id,conversationId,text,...(modelChoice?{modelChoice}:{}),...(explain?{explain:true}:{})});
+   return await this.transport.call<Conversation>('chat_send',{requestId:id,conversationId,text,...(modelChoice?{modelChoice}:{}),...(explain?{explain:true}:{}),...(voice?{voice:true}:{})});
   }finally{this.unlisten?.();this.unlisten=undefined;this.busy=false;if(this.id===id)this.id='';}
  }
  async cancel(){const id=this.id;if(id)await this.transport.call('chat_cancel',{requestId:id});}

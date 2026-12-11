@@ -21,4 +21,7 @@ function releaseNotes(): Plugin {
     },
   };
 }
-export default defineConfig({ plugins: [vue(), releaseNotes()], server: { port: 5186, strictPort: true, watch: { ignored: ['**/src-tauri/**','**/docs/sound-lab/**','**/docs/flame-character/**', '**/checkpoints/**'] } }, build: { target: 'es2022',rollupOptions:{input:{studio:'index.html',desktop:'desktop.html',dashboard:'dashboard.html',laser:'laser.html',dock:'dock.html',snip:'snip.html'}} } });
+export default defineConfig({ plugins: [vue(), releaseNotes()], server: { port: 5186, strictPort: true, watch: { ignored: ['**/src-tauri/**','**/docs/sound-lab/**','**/docs/flame-character/**', '**/checkpoints/**'] } }, build: { target: 'es2022',
+  // The CSP allows fonts from 'self' only, so never inline a font as a data: URL
+  // (a small KaTeX font was inlined and blocked).
+  assetsInlineLimit: (file: string) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),rollupOptions:{input:{studio:'index.html',desktop:'desktop.html',dashboard:'dashboard.html',laser:'laser.html',dock:'dock.html',snip:'snip.html'}} } });

@@ -12,7 +12,7 @@ use std::{
 };
 
 pub(crate) const TOOL: &str = "assistant_action";
-pub(crate) const INSTRUCTIONS: &str = " Use assistant_action for requests about the files, folder or text the user is looking at (the screen context below), and to open a website or search, start a countdown, set a reminder, control the Pomodoro focus timer, switch the Buzu taskbar mode, sort a folder's files into category folders (organize_folder) find duplicate files (find_duplicates) summarize a PDF, Word, text or Markdown file (summarize_file) run one of the user's macros by name (run_macro) or control the PC: volume, mute, screen brightness, lock or sleep (device_control). Targets are chosen by role (selection, under_mouse, current_folder), never by typing paths. Copy the latest user's exact command words into request_excerpt. When the user asks you to explain, read or describe what is on screen (\"explain this\", \"what does this window say\"), use explain_screen: under_mouse for the window they point at, area when they want to draw the part. Other questions about the screen context are conversation: answer them directly.";
+pub(crate) const INSTRUCTIONS: &str = " Use assistant_action for requests about the files, folder or text the user is looking at (the screen context below), and to open a website or search, start a countdown, set a reminder, control the Pomodoro focus timer, switch the Buzu taskbar mode, sort a folder's files into category folders (organize_folder) find duplicate files (find_duplicates) summarize a PDF, Word, text or Markdown file (summarize_file) run one of the user's macros by name (run_macro), show or paste from the clipboard history (clipboard) or control the PC: volume, mute, screen brightness, lock or sleep (device_control). Targets are chosen by role (selection, under_mouse, current_folder), never by typing paths. Copy the latest user's exact command words into request_excerpt. When the user asks you to explain, read or describe what is on screen (\"explain this\", \"what does this window say\"), use explain_screen: under_mouse for the window they point at, area when they want to draw the part. Other questions about the screen context are conversation: answer them directly.";
 /// Bulk actions above this many items always need the island confirmation.
 pub(crate) const CONFIRM_ABOVE: usize = 3;
 const MAX_ITEMS: usize = 200;
@@ -43,9 +43,10 @@ pub(crate) enum Operation {
     SummarizeFile,
     RunMacro,
     DeviceControl,
+    Clipboard,
 }
 impl Operation {
-    const ALL: [Self; 21] = [
+    const ALL: [Self; 22] = [
         Self::CopyFiles,
         Self::MoveFiles,
         Self::RenameFiles,
@@ -67,6 +68,7 @@ impl Operation {
         Self::SummarizeFile,
         Self::RunMacro,
         Self::DeviceControl,
+        Self::Clipboard,
     ];
     fn uses_files(self) -> bool {
         !matches!(
@@ -80,6 +82,7 @@ impl Operation {
                 | Self::FocusTimer
                 | Self::RunMacro
                 | Self::DeviceControl
+                | Self::Clipboard
         )
     }
 }
@@ -164,6 +167,7 @@ impl Request {
             | Operation::FocusTimer
             | Operation::RunMacro
             | Operation::DeviceControl
+            | Operation::Clipboard
                 if r.text.is_empty() =>
             {
                 return Err("The assistant action is missing its name or text".into())
@@ -205,7 +209,7 @@ impl Request {
 pub(crate) fn definition() -> Value {
     json!({"type":"function","function":{
         "name":TOOL,
-        "description":"Do one thing with what the user is looking at. copy_files duplicates the target (destination same_folder makes a copy beside it). move_files moves it. rename_files renames the target files with rename_mode: numbering (text is the base name), date (adds the modified date), replace (text is found and replaced by replace_with), lowercase, uppercase, prefix or suffix (text is added). create_folder makes a folder named text in the current folder or destination. recycle_files moves the target to the Recycle Bin. open_item opens the target; show_in_folder reveals it in File Explorer. open_web opens text as a web address or searches the web for it. countdown starts a timer of minutes labelled text. taskbar_mode switches the Buzu taskbar to text: everyday, focus, study or gaming. remind schedules a reminder: text is what to remind about, and either minutes from now or time as a clock time like 17:00 or 5pm. focus_timer controls the Pomodoro focus timer: text is start, pause, resume, skip or stop. convert_to_pdf makes one PDF from the target pictures (or the pictures in current_folder). shrink_images saves smaller copies of the target pictures; text may give the longest side in pixels like 1280 or a percentage like 50%. extract_archive extracts the target ZIP, 7z or RAR files into a new folder beside each. organize_folder sorts the loose files in a folder into Images, Documents, Archives, Installers, Videos, Audio and Other folders: destination downloads for the Downloads folder, otherwise the open or selected folder. find_duplicates finds identical files in a folder and its subfolders (destination downloads, or the open or selected folder) and offers to move the extra copies to the Recycle Bin. summarize_file reads the target PDF, Word (.docx), text or Markdown file and summarizes it; text is what the user wants to know about it. run_macro runs the user's macro named text (see the macro list). device_control changes the PC: text is one of volume 40, volume up, volume down, mute, unmute, brightness 70, brightness up, brightness down, lock or sleep (sleep asks the user to confirm first). explain_screen takes one picture and explains it: target under_mouse is the window under the mouse pointer, area lets the user draw the part to explain; text is what the user wants to know about it.",
+        "description":"Do one thing with what the user is looking at. copy_files duplicates the target (destination same_folder makes a copy beside it). move_files moves it. rename_files renames the target files with rename_mode: numbering (text is the base name), date (adds the modified date), replace (text is found and replaced by replace_with), lowercase, uppercase, prefix or suffix (text is added). create_folder makes a folder named text in the current folder or destination. recycle_files moves the target to the Recycle Bin. open_item opens the target; show_in_folder reveals it in File Explorer. open_web opens text as a web address or searches the web for it. countdown starts a timer of minutes labelled text. taskbar_mode switches the Buzu taskbar to text: everyday, focus, study or gaming. remind schedules a reminder: text is what to remind about, and either minutes from now or time as a clock time like 17:00 or 5pm. focus_timer controls the Pomodoro focus timer: text is start, pause, resume, skip or stop. convert_to_pdf makes one PDF from the target pictures (or the pictures in current_folder). shrink_images saves smaller copies of the target pictures; text may give the longest side in pixels like 1280 or a percentage like 50%. extract_archive extracts the target ZIP, 7z or RAR files into a new folder beside each. organize_folder sorts the loose files in a folder into Images, Documents, Archives, Installers, Videos, Audio and Other folders: destination downloads for the Downloads folder, otherwise the open or selected folder. find_duplicates finds identical files in a folder and its subfolders (destination downloads, or the open or selected folder) and offers to move the extra copies to the Recycle Bin. summarize_file reads the target PDF, Word (.docx), text or Markdown file and summarizes it; text is what the user wants to know about it. run_macro runs the user's macro named text (see the macro list). device_control changes the PC: text is one of volume 40, volume up, volume down, mute, unmute, brightness 70, brightness up, brightness down, lock or sleep (sleep asks the user to confirm first). clipboard opens the user's clipboard history (text show) or puts an earlier copy back: text paste 2 pastes the second most recent copy into the app in front, copy 3 only copies the third. explain_screen takes one picture and explains it: target under_mouse is the window under the mouse pointer, area lets the user draw the part to explain; text is what the user wants to know about it.",
         "parameters":{"type":"object","properties":{
             "operation":{"type":"string","enum":Operation::ALL},
             "target":{"type":"string","enum":["selection","under_mouse","current_folder","area"],"description":"Which files: the selected items, the item under the mouse pointer, or the open folder itself. For explain_screen: under_mouse (the window) or area (the user draws it)."},
@@ -700,7 +704,8 @@ pub(crate) fn plan(
         | Operation::FindDuplicates
         | Operation::SummarizeFile
         | Operation::RunMacro
-        | Operation::DeviceControl => return Err("This action has no file plan".into()),
+        | Operation::DeviceControl
+        | Operation::Clipboard => return Err("This action has no file plan".into()),
     }
     let preview = steps
         .iter()
@@ -1116,7 +1121,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            21
+            22
         );
         assert!(Request::parse(&json!({"operation":"device_control","request_excerpt":"volume to 40","text":"volume 40"}).to_string()).is_ok());
         assert!(Request::parse(

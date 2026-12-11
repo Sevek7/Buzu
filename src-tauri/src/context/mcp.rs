@@ -26,7 +26,7 @@ pub(crate) struct Resource {
     pub uri: String,
 }
 
-#[derive(Clone, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "transport", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum Connection {
     Http {
@@ -112,6 +112,24 @@ impl Source {
     }
 }
 
+/// Secrets for one server, read from Windows Credential Manager just before
+/// connecting: a bearer token for HTTP, environment variables for a program.
+#[derive(Default)]
+pub(crate) struct Auth {
+    pub bearer: Option<String>,
+    pub env: Vec<(String, String)>,
+}
+impl Drop for Auth {
+    fn drop(&mut self) {
+        if let Some(token) = self.bearer.as_mut() {
+            token.clear();
+        }
+        for (_, value) in &mut self.env {
+            value.clear();
+        }
+    }
+}
+
 struct Process {
     tx: mpsc::Sender<Vec<u8>>,
     rx: mpsc::Receiver<Result<Value, String>>,
@@ -119,7 +137,7 @@ struct Process {
 }
 
 impl Process {
-    fn spawn(executable: &str, args: &[String]) -> Result<Self, String> {
+    fn spawn(executable: &str, args: &[String], env: &[(String, String)]) -> Result<Self, String> {
         let executable =
             std::fs::canonicalize(executable).map_err(|_| "MCP server executable was not found")?;
         // Pass arguments directly. There is no shell, command expansion, or inherited API-token environment.
@@ -146,6 +164,9 @@ impl Process {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);
             }
+        }
+        for (name, value) in env {
+            command.env(name, value);
         }
         #[cfg(windows)]
         {
@@ -246,6 +267,7 @@ struct Http<'a> {
     endpoint: Url,
     session: Option<HeaderValue>,
     protocol: Option<String>,
+    bearer: Option<String>,
 }
 impl Http<'_> {
     async fn send(&mut self, value: &Value, id: Option<u64>) -> Result<Value, String> {
@@ -256,6 +278,9 @@ impl Http<'_> {
             .json(value);
         if let Some(session) = &self.session {
             request = request.header("mcp-session-id", session);
+        }
+        if let Some(token) = &self.bearer {
+            request = request.bearer_auth(token);
         }
         if let Some(protocol) = &self.protocol {
             request = request.header("mcp-protocol-version", protocol);
@@ -435,15 +460,18 @@ impl Wire<'_> {
     }
 }
 
-fn transport<'a>(client: &'a Client, source: &Source) -> Result<Wire<'a>, String> {
+fn transport<'a>(client: &'a Client, source: &Source, auth: &Auth) -> Result<Wire<'a>, String> {
     Ok(match &source.connection {
         Connection::Http { endpoint: input } => Wire::Http(Http {
             client,
             endpoint: endpoint(input)?,
             session: None,
             protocol: None,
+            bearer: auth.bearer.clone(),
         }),
-        Connection::Stdio { executable, args } => Wire::Stdio(Process::spawn(executable, args)?),
+        Connection::Stdio { executable, args } => {
+            Wire::Stdio(Process::spawn(executable, args, &auth.env)?)
+        }
     })
 }
 
@@ -452,7 +480,7 @@ async fn exchange(
     source: &Source,
     operation: Operation<'_>,
 ) -> Result<Value, String> {
-    let mut wire = transport(client, source)?;
+    let mut wire = transport(client, source, &Auth::default())?;
     let result = tokio::time::timeout(Duration::from_secs(12), async {
         wire.initialize("resources").await?;
         match operation {
@@ -530,7 +558,14 @@ pub(crate) fn valid_tool_name(name: &str) -> bool {
             .all(|ch| ch.is_ascii_alphanumeric() || b"_.-".contains(&ch))
 }
 pub(crate) async fn discover_tools(client: &Client, source: &Source) -> Result<Vec<Tool>, String> {
-    let mut wire = transport(client, source)?;
+    discover_tools_with(client, source, &Auth::default()).await
+}
+pub(crate) async fn discover_tools_with(
+    client: &Client,
+    source: &Source,
+    auth: &Auth,
+) -> Result<Vec<Tool>, String> {
+    let mut wire = transport(client, source, auth)?;
     let result = tokio::time::timeout(Duration::from_secs(12), async {
         wire.initialize("tools").await?;
         Ok(wire
@@ -553,7 +588,30 @@ pub(crate) async fn call_tool(
     dispatched: &AtomicBool,
     stop: impl std::future::Future<Output = ()>,
 ) -> Result<String, String> {
-    let mut wire = transport(client, source)?;
+    call_tool_with(
+        client,
+        source,
+        &Auth::default(),
+        binding,
+        arguments,
+        dispatched,
+        stop,
+        600,
+    )
+    .await
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn call_tool_with(
+    client: &Client,
+    source: &Source,
+    auth: &Auth,
+    binding: &ToolBinding,
+    arguments: &Value,
+    dispatched: &AtomicBool,
+    stop: impl std::future::Future<Output = ()>,
+    limit: usize,
+) -> Result<String, String> {
+    let mut wire = transport(client, source, auth)?;
     tokio::pin!(stop);
     let prepared = tokio::select! {
         biased;
@@ -602,14 +660,14 @@ pub(crate) async fn call_tool(
             .collect::<Vec<_>>()
             .join("\n");
         if !preview.trim().is_empty() {
-            return Ok(preview.chars().take(600).collect());
+            return Ok(preview.chars().take(limit).collect());
         }
     }
     if let Some(data) = result
         .get("structuredContent")
         .filter(|data| data.is_object())
     {
-        return Ok(data.to_string().chars().take(600).collect());
+        return Ok(data.to_string().chars().take(limit).collect());
     }
     if !result["content"].is_array() {
         return Err("The integration returned an invalid tool result".into());

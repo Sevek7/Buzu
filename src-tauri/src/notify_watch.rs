@@ -221,7 +221,7 @@ fn may_react(app: &AppHandle) -> bool {
     s.visible
         && !s.paused
         && !s.suspended
-        && !s.desktop.game_mode
+        && !s.desktop.gaming
         && !crate::fullscreen_app(app)
         && crate::context::windows_allows_attention()
 }

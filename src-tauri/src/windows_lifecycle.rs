@@ -235,6 +235,7 @@ pub fn surface_region(
     width: f64,
     height: f64,
     radius: f64,
+    glow: f64,
 ) -> Result<(), String> {
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
     let size = window.inner_size().map_err(|e| e.to_string())?;
@@ -244,7 +245,10 @@ pub fn surface_region(
     // CSS proportionally reduces overlapping radii. Leave room outside that
     // silhouette for its antialiasing and fractional device-pixel alignment.
     // A GDI region clipped to the exact edge chops off these pixels.
-    let padding = ANTIALIAS_PADDING;
+    // The unseen-notification glow widens it beside and below the island only
+    // while that glow is on; otherwise the margins stay click-through.
+    let glow = (glow.clamp(0.0, crate::placement::GLOW_ROOM) * scale).round() as i32;
+    let padding = ANTIALIAS_PADDING + glow;
     let radius = (radius * scale).min(w.min(h) / 2.0);
     let diameter = (radius * 2.0).ceil() as i32 + padding * 2;
     let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as HWND;

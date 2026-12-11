@@ -53,7 +53,9 @@ impl Default for Config {
             shortcut: VOICE_SHORTCUT.into(),
             shortcut_enabled: true,
             shortcut_mode: ShortcutMode::Toggle,
-            dictation_enabled: false,
+            // On by default since 10 December 2026: the user expected
+            // Ctrl+Alt+D to work without finding the switch first.
+            dictation_enabled: true,
             dictation_shortcut: DICTATION_SHORTCUT.into(),
         }
     }
@@ -340,7 +342,13 @@ impl Service {
         let input = worker::Input {
             model: self.models.join(&f.filename),
             vad: self.models.join(&catalog::vad().filename),
-            language: c.language,
+            // English only for now: "auto" let Whisper hear English as
+            // Arabic (or other languages). A language chosen in Settings stays.
+            language: if c.language == "auto" && !crate::chat::ARABIC {
+                "en".into()
+            } else {
+                c.language
+            },
             device: c.device,
             pcm: None,
             model_id: c.model,
@@ -717,19 +725,21 @@ fn set_hotkey(app: &AppHandle, c: &Config) -> Result<(), String> {
             {
                 return Err("Choose a voice shortcut different from Open island".into());
             }
-            if key.as_ref().is_some_and(|(_, chord)| chord == &c.shortcut) {
-                return Ok(());
+            // An unchanged voice shortcut stays as it is; the dictation one
+            // below is still checked (returning here left dictation unregistered
+            // when it was switched on later).
+            if !key.as_ref().is_some_and(|(_, chord)| chord == &c.shortcut) {
+                let next = if key.as_ref().is_some_and(|(id, _)| *id == 5) {
+                    6
+                } else {
+                    5
+                };
+                crate::windows_lifecycle::register_shortcut(&window, next, &c.shortcut)?;
+                if let Some((old, _)) = key.take() {
+                    crate::windows_lifecycle::unregister_shortcut(&window, old);
+                }
+                *key = Some((next, c.shortcut.clone()));
             }
-            let next = if key.as_ref().is_some_and(|(id, _)| *id == 5) {
-                6
-            } else {
-                5
-            };
-            crate::windows_lifecycle::register_shortcut(&window, next, &c.shortcut)?;
-            if let Some((old, _)) = key.take() {
-                crate::windows_lifecycle::unregister_shortcut(&window, old);
-            }
-            *key = Some((next, c.shortcut.clone()));
         } else if let Some((old, _)) = key.take() {
             crate::windows_lifecycle::unregister_shortcut(&window, old);
         }
@@ -979,12 +989,12 @@ mod tests {
         assert!(state.take_hotkey_text(7).is_none());
     }
     #[test]
-    fn dictation_is_off_by_default_and_needs_its_own_shortcut() {
+    fn dictation_is_on_by_default_and_needs_its_own_shortcut() {
         let config = Config::default();
-        assert!(!config.dictation_enabled);
+        assert!(config.dictation_enabled);
         assert_eq!(config.dictation_shortcut, DICTATION_SHORTCUT);
         let old = read_config(br#"{"model":"whisper-small","quant":"Q8_0","language":"auto","shortcut":"Ctrl+`","shortcutEnabled":true,"shortcutMode":"toggle"}"#).unwrap();
-        assert!(!old.dictation_enabled);
+        assert!(old.dictation_enabled);
         let clash = Config {
             dictation_enabled: true,
             dictation_shortcut: "Ctrl+`".into(),

@@ -1,9 +1,11 @@
 //! Dictation into any app: the dictation shortcut notes the window in front,
 //! records until the user stops talking (or presses the shortcut again),
 //! transcribes on this PC, then types the text into that same window with
-//! Unicode key events. Never into password fields, Buzu's own windows or apps
-//! on the Voice Assistant "Never look at" list, and never after the user
-//! switched to another window. No clipboard is used and nothing is saved.
+//! a one-time paste (the previous clipboard text is put back and clipboard
+//! histories skip it), or Unicode key events when the clipboard holds files
+//! or a picture. Never into password fields, Buzu's own windows or apps on
+//! the Voice Assistant "Never look at" list, and never after the user
+//! switched to another window. Nothing is saved.
 
 /// Where the text goes: the window that was in front when dictation started.
 #[derive(Clone, Debug, PartialEq)]
@@ -164,17 +166,29 @@ mod platform {
             },
         };
         let size = std::mem::size_of::<INPUT>() as i32;
-        for chunk in units.chunks(64) {
-            if unsafe { GetForegroundWindow() } as isize != target.hwnd {
+        // Pasting is what works everywhere: Unicode key events get garbled by
+        // keyboard tools such as AutoHotkey or PowerToys ("Hello ooooo…",
+        // 10 December 2026). The clipboard is put back right after, and the
+        // text is marked so clipboard histories skip it.
+        if let Ok(true) = crate::clipboard::paste_transient(&String::from_utf16_lossy(units)) {
+            return Ok(());
+        }
+        // Otherwise (a picture or files on the clipboard) type it, one
+        // character at a time with a short pause: apps such as Notepad and
+        // Chrome drop or repeat letters when dozens of Unicode key events
+        // arrive in one SendInput batch ("Hello ooooo…" on 10 December 2026).
+        for (i, &unit) in units.iter().enumerate() {
+            if i % 16 == 0 && unsafe { GetForegroundWindow() } as isize != target.hwnd {
                 return Err("You switched windows, so Buzu stopped typing".into());
             }
-            let events: Vec<INPUT> = chunk
-                .iter()
-                .flat_map(|&u| [key(u, false), key(u, true)])
-                .collect();
+            let events = [key(unit, false), key(unit, true)];
             let sent = unsafe { SendInput(events.len() as u32, events.as_ptr(), size) };
             if sent as usize != events.len() {
                 return Err("Windows didn't accept the typing (an app running as administrator ignores Buzu)".into());
+            }
+            // The two halves of a surrogate pair go together.
+            if !(0xD800..0xDC00).contains(&unit) {
+                std::thread::sleep(std::time::Duration::from_millis(4));
             }
         }
         Ok(())
@@ -183,6 +197,33 @@ mod platform {
 
 #[cfg(windows)]
 pub(crate) use platform::{target, type_into};
+
+/// Developer check (`buzu-desktop.exe --buzu-dictation-check`): types the
+/// text read from stdin into the window in front through the same checks and
+/// typing as dictation, then presses Ctrl+S (to save a test file in Notepad).
+pub(crate) const CHECK_FLAG: &str = "--buzu-dictation-check";
+#[cfg(windows)]
+pub(crate) fn check_main() -> i32 {
+    let mut text = String::new();
+    let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut text);
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let result = target(|_, _| false).and_then(|t| {
+        type_into(&t, &prepare(&text))?;
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        crate::windows_tools::press_keys(&[0x11, b'S' as u16])
+    });
+    match result {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+#[cfg(not(windows))]
+pub(crate) fn check_main() -> i32 {
+    1
+}
 
 #[cfg(not(windows))]
 pub(crate) fn target(_: impl Fn(&str, &str) -> bool) -> Result<Target, String> {

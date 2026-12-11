@@ -56,7 +56,11 @@ fn level(text: &str) -> Result<Level, String> {
     if amount.is_some_and(|n| n > 100) {
         return Err("Use a level from 0 to 100".into());
     }
+    // "volume up to 80" / "turn it down to 20": a level, not a step.
+    let to_level = amount
+        .is_some_and(|n| text.contains(&format!("to {n}")) || text.contains(&format!("at {n}")));
     Ok(match (amount, up, down) {
+        (Some(n), _, _) if to_level => Level::Set(n as u8),
         (_, true, true) => return Err("Say whether to turn it up or down".into()),
         (Some(n), true, false) => Level::Step(n as i16),
         (Some(n), false, true) => Level::Step(-(n as i16)),
@@ -361,6 +365,14 @@ mod tests {
     fn reads_device_commands() {
         assert_eq!(parse("volume 40"), Ok(Command::Volume(Level::Set(40))));
         assert_eq!(parse("Volume up"), Ok(Command::Volume(Level::Step(10))));
+        assert_eq!(
+            parse("volume up to 80"),
+            Ok(Command::Volume(Level::Set(80)))
+        );
+        assert_eq!(
+            parse("turn it up by 20 volume"),
+            Ok(Command::Volume(Level::Step(20)))
+        );
         assert_eq!(
             parse("turn the volume down by 25"),
             Ok(Command::Volume(Level::Step(-25)))

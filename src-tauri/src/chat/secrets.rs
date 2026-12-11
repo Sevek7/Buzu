@@ -1,7 +1,7 @@
 // Keys never enter preference snapshots, portable backups, events or error bodies.
 use std::{fs, path::Path};
 #[cfg(windows)]
-fn crypt(input: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
+pub(crate) fn crypt(input: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
     use windows_sys::Win32::{
         Foundation::LocalFree,
         Security::Cryptography::{
@@ -45,7 +45,7 @@ fn crypt(input: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 #[cfg(not(windows))]
-fn crypt(_: &[u8], _: bool) -> Result<Vec<u8>, String> {
+pub(crate) fn crypt(_: &[u8], _: bool) -> Result<Vec<u8>, String> {
     Err("Secure API key storage is currently supported on Windows only".into())
 }
 pub fn exists(root: &Path, id: &str) -> bool {

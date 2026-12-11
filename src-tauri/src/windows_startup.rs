@@ -15,8 +15,8 @@ use windows_sys::{
     Win32::{
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, ERROR_UNSUPPORTED_TYPE},
         System::Registry::{
-            RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ,
-            RRF_RT_REG_SZ,
+            RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY, HKEY_CURRENT_USER,
+            HKEY_LOCAL_MACHINE, REG_SZ, RRF_RT_REG_SZ,
         },
     },
 };
@@ -26,6 +26,9 @@ const NAME: *const u16 = w!("app.buzu.companion");
 const MAX_COMMAND: usize = 260;
 const MAX_READ: usize = 2048;
 const MARKER: &str = "start-with-windows";
+/// The installer's uninstall entry (NSIS, per-user or per-machine).
+const UNINSTALL: *const u16 = w!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Buzu");
+const EXE: &str = "buzu-desktop.exe";
 
 /// What the Settings page shows for the startup toggle.
 #[derive(Serialize)]
@@ -35,6 +38,8 @@ pub(crate) struct Status {
     path: Option<String>,
     /// Whether that executable is this running copy of Buzu.
     current: bool,
+    /// The installed Buzu, which sign-in starts (a test copy never takes over).
+    installed: Option<String>,
 }
 
 /// Executable named by a Run value: the quoted path, or the first token.
@@ -55,6 +60,46 @@ fn is_enabled(target_exists: Option<bool>) -> bool {
 /// Repair only restores an entry the user asked for that no longer works.
 fn needs_repair(marker: bool, target_exists: Option<bool>) -> bool {
     marker && !is_enabled(target_exists)
+}
+
+/// Reads a string value from the registry.
+fn read_string(root: HKEY, key: *const u16, name: *const u16) -> Option<String> {
+    let mut value = vec![0u16; MAX_READ];
+    let mut size = (value.len() * 2) as u32;
+    let result = unsafe {
+        RegGetValueW(
+            root,
+            key,
+            name,
+            RRF_RT_REG_SZ,
+            null_mut(),
+            value.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    (result == ERROR_SUCCESS).then(|| {
+        let text = &value[..size as usize / 2];
+        let text = text.split(|&c| c == 0).next().unwrap_or_default();
+        OsString::from_wide(text).to_string_lossy().into_owned()
+    })
+}
+
+/// The installer's Buzu: InstallLocation from its uninstall entry, when the
+/// executable is really there.
+fn installed_exe() -> Option<PathBuf> {
+    [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
+        .into_iter()
+        .find_map(|root| {
+            let folder = read_string(root, UNINSTALL, w!("InstallLocation"))?;
+            let exe = PathBuf::from(folder.trim().trim_matches('"')).join(EXE);
+            exe.is_file().then_some(exe)
+        })
+}
+
+/// What sign-in should start: the installed Buzu when there is one, so a test
+/// or development copy never takes over; otherwise this copy.
+fn startup_target(current: &Path, installed: Option<&Path>) -> PathBuf {
+    installed.unwrap_or(current).to_path_buf()
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
@@ -136,13 +181,17 @@ fn clear_marker() -> Result<(), String> {
 
 pub(crate) fn configure(enabled: Option<bool>) -> Result<Status, String> {
     let exe = std::env::current_exe().map_err(|_| "Windows couldn't locate Buzu.")?;
+    let installed = installed_exe();
     let mut entry = read_entry()?;
     match enabled {
         Some(true) => {
-            let current = entry.as_deref().is_some_and(|path| same_path(path, &exe));
-            if !current {
-                register(&exe)?;
-                entry = Some(exe.clone());
+            let target = startup_target(&exe, installed.as_deref());
+            if !entry
+                .as_deref()
+                .is_some_and(|path| same_path(path, &target))
+            {
+                register(&target)?;
+                entry = Some(target);
             }
             write_marker()?;
         }
@@ -161,23 +210,31 @@ pub(crate) fn configure(enabled: Option<bool>) -> Result<Status, String> {
         enabled: is_enabled(exists),
         current: entry.as_deref().is_some_and(|path| same_path(path, &exe)),
         path: entry.map(|path| path.to_string_lossy().into_owned()),
+        installed: installed.map(|path| path.to_string_lossy().into_owned()),
     })
 }
 
 /// Restores a remembered sign-in entry that is missing or points at a deleted
-/// build. Never creates one the user didn't ask for.
+/// build, or that a test copy left pointing away from the installed Buzu.
+/// Only ever writes the installed Buzu's path. Never creates one the user
+/// didn't ask for.
 pub(crate) fn repair() {
     let Some(marker) = marker() else { return };
     let entry = match read_entry() {
         Ok(entry) => entry,
         Err(error) => return crate::problem_report::warn("startup", &error),
     };
-    if !needs_repair(marker.is_file(), entry.as_deref().map(Path::is_file)) {
+    let Some(installed) = installed_exe() else {
+        return;
+    };
+    let elsewhere = entry
+        .as_deref()
+        .is_some_and(|path| !same_path(path, &installed));
+    if !marker.is_file() || !(needs_repair(true, entry.as_deref().map(Path::is_file)) || elsewhere)
+    {
         return;
     }
-    let result = std::env::current_exe()
-        .map_err(|_| "Windows couldn't locate Buzu.".to_string())
-        .and_then(|exe| register(&exe));
+    let result = register(&installed);
     if let Err(error) = result {
         crate::problem_report::warn("startup", &error);
     }
@@ -221,6 +278,14 @@ mod tests {
         assert!(!needs_repair(false, None));
         assert!(!needs_repair(false, Some(false)));
         assert!(!needs_repair(false, Some(true)));
+    }
+
+    #[test]
+    fn sign_in_starts_the_installed_copy() {
+        let dev = Path::new(r"D:\dev\buzu-desktop.exe");
+        let installed = Path::new(r"C:\Users\me\AppData\Local\Buzu\buzu-desktop.exe");
+        assert_eq!(startup_target(dev, Some(installed)), installed);
+        assert_eq!(startup_target(dev, None), dev);
     }
 
     #[test]

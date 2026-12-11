@@ -32,7 +32,7 @@ const positions = [
 const behaviors = [
   { id: 'float', label: 'Float', description: 'Float over windows' },
   { id: 'reserve', label: 'Reserve', description: 'Reserve screen space' },
-  { id: 'hide', label: 'Auto-hide', description: 'Hide when covered' },
+  { id: 'hide', label: 'Auto-hide', description: 'Hide for full screen' },
 ] as const;
 
 function saveSize(event: Event) {

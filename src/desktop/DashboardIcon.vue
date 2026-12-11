@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { DashboardSection } from './dashboardSections';
 
-type Icon = DashboardSection | 'search' | 'chevron' | 'menu' | 'show' | 'check' | 'plus' | 'settings' | 'expand' | 'send' | 'rename' | 'delete';
+type Icon = DashboardSection | 'search' | 'chevron' | 'menu' | 'show' | 'check' | 'plus' | 'settings' | 'expand' | 'send' | 'rename' | 'delete' | 'scan';
 defineProps<{ name: Icon }>();
 
 const paths: Record<Icon, string> = {
+  scan: 'M4 9V5h4m8 0h4v4m0 6v4h-4m-8 0H4v-4m3-3h10',
   chat: 'M20 11a8 8 0 0 1-8 8H8l-4 2V11a8 8 0 0 1 16 0Z',
   actions: 'M4 5h6v6H4zM14 13h6v6h-6zM7 11v5h7m-4-8h9m-3-3 3 3-3 3',
   'computer-tools': 'M3 4h18v13H3zM8 21h8m-4-4v4m-3-13-2 2 2 2m6-4 2 2-2 2',

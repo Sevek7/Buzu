@@ -1,7 +1,7 @@
 :root{font-family:'Segoe UI',Tahoma,sans-serif;color:#f3eff8;background:transparent;color-scheme:dark;font-synthesis:none;font-size:13px}
 *{box-sizing:border-box}html,body,#app{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
 button,input,select{font:inherit}button{cursor:pointer;color:inherit;border:0;background:transparent}
-button:disabled,input:disabled,select:disabled{cursor:wait;opacity:.55}
+button:disabled,input:disabled,select:disabled{cursor:default;opacity:.55}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #d7b5fc;outline-offset:3px}
 button svg{width:19px;height:21px;display:block}button[aria-pressed=true]{color:#e5c8ff;background:#241c30}
 input[type=range]{accent-color:#c9a7ff;cursor:pointer;height:20px;max-width:150px}input[type=radio]{accent-color:#c9a7ff}
@@ -54,14 +54,21 @@ select{border:1px solid #333038;border-radius:8px;background:#151318;color:#e5de
 .compact-caption{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--panel-muted);font-size:11px}
 [data-compact="notice"] .compact-caption{flex:1;color:var(--surface-text);font-size:12px;font-weight:550}
 [data-compact="bubble"] .compact-caption{flex:1;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;color:var(--surface-text);font-size:11.5px;font-weight:550;line-height:14px}
-.compact-media{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
-.compact-media .media-spectrum{height:14px}
-.compact-media .compact-caption{color:var(--surface-text);font-size:11px;line-height:13px;text-align:center}
-.compact-media + .compact-unread{position:absolute;right:9px;top:10px}
+.compact-media{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.compact-media .media-spectrum{height:9px;gap:1.5px}
+.compact-media .media-spectrum i{width:2.5px}
+.compact-media .compact-caption{max-width:min(100%,220px);color:var(--surface-text);font-size:11.5px;line-height:14px;text-align:center}
+/* Media: [Buzu] [mic while listening for "Buzu"] [spectrum over title]. The
+   island grows a little for the mic so the title keeps its room; the mic is
+   never hidden while the microphone listens. */
+.island[data-compact="media"]:has(.compact-wake){--compact-width:min(264px,var(--island-max-width))}
+[data-compact="media"] .compact-summary{gap:10px}
 .compact-bell{flex:none;color:var(--panel-gold)}
 /* "Hey Buzu" is listening: a small, steady mic so the microphone is never in use unseen. */
 .compact-wake{flex:none;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;color:#7ee2a8;background:rgb(126 226 168 / .16);box-shadow:0 0 0 1px rgb(126 226 168 / .35)}
 .compact-wake svg{width:11px;height:12px}
+.compact-game{flex:none;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;color:#c9a8ff;background:rgb(176 140 255 / .16);box-shadow:0 0 0 1px rgb(176 140 255 / .35)}
+.compact-game svg{width:12px;height:12px}
 /* "Hey Buzu" heard: the Listening pill (full island width, a pulsing accent ring and a live microphone level). */
 .island[data-compact="listening"]{--compact-width:var(--island-max-width);--compact-height:46px;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--panel-gold,#f2c86b) 75%,transparent),inset 0 0 16px color-mix(in srgb,var(--panel-gold,#f2c86b) 30%,transparent)}
 .compact-listen{flex:1;min-width:0;display:flex;align-items:center;gap:10px}
@@ -81,7 +88,6 @@ select{border:1px solid #333038;border-radius:8px;background:#151318;color:#e5de
 .island.reduce-motion .listen-level i{transition:none}
 @media (prefers-reduced-motion: reduce){.listen-ring::before{animation:none;transform:none;opacity:.55}.listen-level i{transition:none}}
 .compact-bell svg{width:14px;height:15px}
-.compact-unread{display:inline-block;flex:none;width:5px;height:5px;background:var(--panel-gold);border-radius:50%}
 .expanded-content{position:absolute;inset:0;display:flex;flex-direction:column;opacity:0;visibility:hidden;transition:opacity .18s ease,visibility 0s .18s}
 .is-expanded .compact-content{opacity:0;pointer-events:none}.is-expanded .expanded-content{opacity:1;visibility:visible;transition:opacity .18s ease,visibility 0s}
 .expanded-content {
@@ -310,3 +316,78 @@ select{border:1px solid #333038;border-radius:8px;background:#151318;color:#e5de
 .home-chip-divider { flex: none; width: 1px; height: 20px; background: var(--panel-line); }
 .home-chip-dot { position: absolute; top: 8px; right: calc(50% - 11px); width: 6px; height: 6px; border-radius: 50%; background: var(--panel-gold); }
 .island-host[data-theme=contrast] :is(.glance-tile, .home-chip, .home-now) { box-shadow: inset 0 0 0 1px var(--panel-muted); }
+
+/* ---- Clipboard history ---- */
+.island-clipboard { display: flex; flex-direction: column; gap: 8px; }
+.island-clipboard > * { margin: 0 !important; }
+.clip-tools { display: flex; gap: 6px; align-items: center; }
+.clip-tools > button, .clip-confirm button, .clip-empty button { height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--panel-line); background: var(--panel-surface); color: var(--surface-text); font-size: 12px; white-space: nowrap; }
+.clip-confirm { display: flex; gap: 4px; }
+.clip-confirm .danger { color: #ff9d9d; border-color: #ff9d9d66; }
+.clip-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--panel-line); background: var(--panel-surface); color: var(--panel-muted); }
+.clip-search svg { width: 14px; height: 14px; flex: none; }
+.clip-search input { flex: 1; min-width: 0; border: 0; background: none; color: var(--surface-text); font: inherit; font-size: 12px; outline: none; }
+.clip-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.clip-list li { position: relative; }
+.clip-use { width: 100%; display: grid; grid-template-columns: 1fr; gap: 3px; padding: 8px 34px 8px 10px; text-align: left; border-radius: 10px; border: 1px solid var(--panel-line); background: var(--tile-surface, var(--panel-surface)); color: var(--surface-text); cursor: pointer; }
+.clip-use:hover, .clip-use:focus-visible { border-color: color-mix(in srgb, var(--panel-gold) 55%, var(--panel-line)); }
+.clip-text { font-size: 12.5px; line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.clip-use small { font-size: 11px; color: var(--panel-muted); }
+.clip-thumb { max-width: 100%; max-height: 72px; width: auto; justify-self: start; border-radius: 6px; background: repeating-conic-gradient(#8884 0 25%, transparent 0 50%) 0 0 / 12px 12px; }
+.clip-remove { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--panel-muted); opacity: .7; }
+.clip-remove:hover, .clip-remove:focus-visible { opacity: 1; background: var(--panel-surface); }
+.clip-remove svg { width: 14px; height: 14px; }
+.clip-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 4px; font-size: 12px; color: var(--panel-muted); }
+.clip-empty svg { width: 20px; height: 20px; }
+.clip-note, .clip-alert { font-size: 11.5px !important; line-height: 1.5 !important; }
+.clip-alert { color: #ff9d9d !important; }
+.clip-foot { font-size: 11px !important; line-height: 1.5 !important; }
+.clip-foot .link { border: 0; padding: 0; background: none; color: var(--panel-gold); font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* A new notification widens the collapsed island for a short preview. The bell
+   and its count live only in the open island's header. */
+[data-compact="notice"] .compact-summary{justify-content:flex-start;gap:10px;animation:notice-pop .42s cubic-bezier(.2,1.35,.35,1) both}
+.compact-notice-icon{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:rgb(124 92 255 / .28);color:color-mix(in srgb,#8b6cff 65%,var(--surface-text))}
+.compact-notice-icon.reminder{background:rgb(214 168 86 / .26);color:var(--panel-gold)}
+.compact-notice-icon svg{width:14px;height:15px}
+.compact-notice-text{flex:1;min-width:0;display:grid;gap:1px;text-align:start;line-height:15px}
+.cn-line{display:flex;align-items:baseline;gap:6px;min-width:0}
+.cn-line small{flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--panel-muted);font-size:10.5px;font-weight:600}
+.cn-line strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--surface-text);font-size:12px;font-weight:600}
+.cn-detail{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--panel-muted);font-size:11px}
+@keyframes notice-pop{from{opacity:0;transform:scale(.94)}}
+.reduce-motion [data-compact="notice"] .compact-summary,.island.reduce-motion[data-compact="notice"] .compact-summary{animation:none}
+/* Unseen notifications: a soft outer halo around the collapsed island (the
+   native window keeps 10 px of room beside and below it), three slow breaths
+   on arrival, then steady. Nothing is drawn over Buzu. */
+.island.has-unseen:not(.is-expanded,.is-floating,.is-peeked,.is-arriving):not([data-compact="listening"]){
+  --unseen-glow:color-mix(in srgb,var(--lilac,#e4ccff) 55%,#8b6cff);
+  border-color:color-mix(in srgb,var(--unseen-glow) 60%,var(--rail-edge,#29252f));
+  box-shadow:inset 0 1px 0 #fff2,0 0 0 1px color-mix(in srgb,var(--unseen-glow) 38%,transparent),0 0 9px 1px color-mix(in srgb,var(--unseen-glow) 42%,transparent);
+  animation:unseen-breathe 3.2s ease-in-out 3;
+}
+@keyframes unseen-breathe{
+  0%,100%{box-shadow:inset 0 1px 0 #fff2,0 0 0 1px color-mix(in srgb,var(--unseen-glow) 38%,transparent),0 0 9px 1px color-mix(in srgb,var(--unseen-glow) 42%,transparent)}
+  50%{box-shadow:inset 0 1px 0 #fff2,0 0 0 1px color-mix(in srgb,var(--unseen-glow) 22%,transparent),0 0 6px 0 color-mix(in srgb,var(--unseen-glow) 22%,transparent)}
+}
+.island.reduce-motion.has-unseen{animation:none}
+@media (prefers-reduced-motion: reduce){.island.has-unseen{animation:none}}
+.compact-summary .compact-expand{opacity:0;transition:opacity .15s}
+.compact-summary:is(:hover,:focus-visible) .compact-expand{opacity:1}
+.island-bell{position:relative}
+.island-bell-count{position:absolute;top:1px;right:0;min-width:14px;height:14px;padding:0 3px;box-sizing:border-box;border-radius:7px;background:var(--panel-gold);color:#2a1a05;font:700 9px/14px system-ui,sans-serif;font-style:normal;text-align:center}
+.island-inbox-content{display:flex;flex-direction:column}
+/* The bell joined the gear: tabs show their label only when selected so the header fits 420 px. */
+.island-header .island-tabs button:not([aria-pressed=true]) span{display:none}
+.island-header .island-tabs button:not([aria-pressed=true]){padding:0 9px}
+
+/* 7d: a short voice answer on the island instead of the chat. */
+.island-answer-content{display:flex;flex-direction:column}
+.voice-answer{display:grid;gap:8px;padding:4px 4px 2px;animation:inbox-pop .34s cubic-bezier(.2,1.3,.4,1) both}
+.voice-answer-question{display:flex;align-items:center;gap:6px;margin:0;color:var(--panel-muted);font-size:11.5px}
+.voice-answer-question svg{flex:none;width:12px;height:13px}
+.voice-answer-question span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.voice-answer-text{margin:0;font-size:14px;line-height:1.45;color:var(--surface-text);white-space:pre-wrap}
+.voice-answer-actions{display:flex;justify-content:flex-end;gap:12px}
+@keyframes inbox-pop{from{opacity:0;transform:translateY(4px)}}
+.island.reduce-motion .voice-answer{animation:none}

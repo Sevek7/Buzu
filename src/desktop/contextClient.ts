@@ -11,7 +11,7 @@ export interface Notice {
   read: boolean;
   reminder: boolean;
 }
-export type NoticeBanner = Pick<Notice, 'id' | 'title' | 'source'> & { expiresAt: number };
+export type NoticeBanner = Pick<Notice, 'id' | 'title' | 'source'> & { expiresAt: number; detail?: string; reminder?: boolean };
 export interface Inbox { items: Notice[]; unread: number; attention: boolean; banner: NoticeBanner | null; error: string | null }
 export interface ContextPreferences {
   heartbeat: boolean;
@@ -48,7 +48,7 @@ type Change =
   | { action: 'clock'; preferences: ClockPreferences }
   | { action: 'schedule'; title: string; minutes: number; focus: boolean; onScreen: boolean }
   | { action: 'cancelReminder' | 'read' | 'dismiss' | 'snooze' | 'deleteNote'; id: number }
-  | { action: 'readAll' }
+  | { action: 'readAll' | 'clearAll' }
   | { action: 'source'; source: Source | null }
   | { action: 'memoryEnabled'; enabled: boolean }
   | { action: 'saveNote'; id: number | null; text: string };

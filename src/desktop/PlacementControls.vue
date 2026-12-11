@@ -12,6 +12,10 @@ const gameMetricControls=[
  {key:'cpuTemp',label:'CPU temperature',help:'Uses the CPU sensor published by Libre Hardware Monitor. An unavailable sensor shows a dash.'},
  {key:'gpuTemp',label:'GPU temperature',help:'Uses the high-performance graphics adapter’s temperature when the driver supplies it.'},
 ] as const;
+const gameEntry=ref(''),gameMessage=ref('');
+const gameApps=computed(()=>prefs.value.gameApps??[]);
+function addGame(){gameMessage.value='';const app=gameEntry.value.trim().toLowerCase();if(!validAppId(app)){gameMessage.value='Enter the game’s program name, for example game.exe. Paths are not needed.';return;}if(gameApps.value.includes(app)){gameEntry.value='';return;}if(gameApps.value.length>=50){gameMessage.value='Up to 50 games.';return;}emit('edit','desktop.gameApps',[...gameApps.value,app]);gameEntry.value='';}
+function addCurrentGame(){if(runtime.value.activeApp){gameEntry.value=runtime.value.activeApp;addGame();}}
 const zone=reactive({x:0,y:0,width:25,height:15}),message=ref(''),report=ref<Record<string,unknown>|null>(null),busy=ref(false);
 const draft=reactive<AppProfile>({app:'',mode:'island',placement:'free',width:220,headOnly:true,x:.5,y:0,gameMode:false});
 watch(()=>props.snapshot.settings.companion.privacy,value=>{if(value){draft.app='';report.value=null;message.value='';}});
@@ -31,7 +35,14 @@ function download(){if(!report.value)return;const url=URL.createObjectURL(new Bl
    <PreferenceControl label="Placement" kind="select" :value="prefs.placement" :options="[{id:'free',label:'Free placement'},{id:'smart',label:'Smart placement'}]" @change="emit('edit','desktop.placement',$event)"/>
    <PreferenceControl label="Quick passes make room" help="In Smart placement, a fast pointer pass tucks Buzu to the edge. A slow hover opens the island. Your shortcut always brings him back." :value="prefs.quickPass" @change="emit('edit','desktop.quickPass',$event)"/>
    <PreferenceControl label="Step aside for full-screen apps" help="In Smart placement, use a small edge tab until you return. Directly opening Buzu overrides this for the current app." :value="prefs.fullscreenPeek" @change="emit('edit','desktop.fullscreenPeek',$event)"/>
-   <PreferenceControl label="Automatic game mode" help="Send Buzu to the tray when a Steam game is maximized or full screen. Buzu returns after the game closes." :disabled="!native" :value="prefs.autoGameMode" @change="emit('edit','desktop.autoGameMode',$event)"/>
+   <PreferenceControl label="Game mode" help="When a game fills the screen, Buzu goes to the tray, hides his taskbar and stays silent: no sounds, voice, bubbles or listening for “Buzu”. Everything comes back when the game closes. Detects Steam games, games Windows recognizes and exclusive full-screen games, plus your list below." :disabled="!native" :value="prefs.autoGameMode" @change="emit('edit','desktop.autoGameMode',$event)"/>
+   <div v-if="prefs.autoGameMode" class="game-list">
+    <p class="inline-note">More games: add a game’s program name if Buzu doesn’t notice it by himself.</p>
+    <div class="policy-list-row" v-for="app in gameApps" :key="app"><div><strong>{{app}}</strong></div><div class="button-row"><button :aria-label="`Remove ${app} from games`" @click="emit('edit','desktop.gameApps',gameApps.filter(x=>x!==app))">Remove</button></div></div>
+    <div class="button-row"><input v-model="gameEntry" class="game-entry" type="text" maxlength="64" placeholder="game.exe" aria-label="Game program name" :disabled="!native" @keydown.enter.prevent="addGame"><button :disabled="!native||!gameEntry.trim()" @click="addGame">Add game</button><button v-if="runtime.activeApp&&!gameApps.includes(runtime.activeApp)" :disabled="!native" @click="addCurrentGame">Add {{runtime.activeApp}}</button></div>
+    <p v-if="gameMessage" class="inline-note" role="status">{{gameMessage}}</p>
+    <div v-if="runtime.gaming" class="placement-status"><span class="local-dot"/><span>Game mode is on now</span></div>
+   </div>
    <PreferenceControl label="Game performance overlay" help="Show your selected metrics over the game. Pin the overlay to pass clicks through." :disabled="!native" :value="prefs.gamePerformance" @change="emit('edit','desktop.gamePerformance',$event)"/>
    <template v-if="prefs.gamePerformance">
     <PreferenceControl v-for="metric in gameMetricControls" :key="metric.key" :label="metric.label" :help="'help' in metric ? metric.help : undefined" :value="prefs.gameMetrics[metric.key]" @change="emit('edit',`desktop.gameMetrics.${metric.key}`,$event as boolean)"/>

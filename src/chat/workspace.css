@@ -163,7 +163,8 @@
 .chat-workspace .chat-composer-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .workspace-model-picker { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 82%; color: var(--accent); }
 .workspace-model-picker svg { flex: none; width: 16px; height: 16px; }
-.workspace-model-picker select { color: var(--ink); font-size: 12px; border-color: var(--control-line); width: 100%; min-width: 0; padding: 5px 7px; }
+.workspace-model-picker select { color: var(--ink); font-size: 12px; border-color: var(--control-line); width: 100%; min-width: 0; padding: 5px 30px 5px 9px; text-overflow: ellipsis; }
+.chat-workspace .chat-composer .chat-explain { margin-inline-end: auto; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; }
 .chat-workspace .chat-composer button { background: var(--accent-surface); color: var(--accent); border-color: var(--accent-line); padding: 7px 11px; }
 .chat-workspace .chat-composer .chat-primary { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; background: var(--chat-gold); color: var(--accent-ink); border-color: var(--accent-line); }
 .chat-workspace .chat-composer .chat-primary:hover:not(:disabled) { background: var(--accent-hover); }
@@ -182,3 +183,22 @@
 @media (prefers-reduced-motion: reduce) {
   .chat-workspace button { transition: none; }
 }
+/* Voice requests and the quick commands log, apart from typed chats. */
+.conversation-list details { padding-bottom: 12px; border-top: 1px solid var(--line, rgba(255,255,255,.08)); padding-top: 8px; }
+.conversation-list summary { list-style: none; cursor: pointer; border-radius: 8px; }
+.conversation-list summary::-webkit-details-marker { display: none; }
+.conversation-list summary h2 { display: flex; align-items: center; gap: 6px; }
+.conversation-list summary h2::before { content: '▸'; font-size: 9px; transition: transform .15s; }
+.conversation-list details[open] > summary h2::before { transform: rotate(90deg); }
+.conversation-list summary h2 span { font-weight: 500; color: var(--muted); }
+.conversation-list summary:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+.conversation-list .conversation-note { font-size: 11px; padding: 0 9px 6px; }
+.conversation-quick ul { list-style: none; margin: 0; padding: 0 3px 0 9px; display: grid; gap: 7px; }
+.conversation-quick li { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; font-size: 12px; }
+.conversation-quick li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-quick li small { grid-column: 1; color: var(--chat-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-quick li time { grid-row: 1; grid-column: 2; }
+.conversation-quick li.failed small { color: #f0a0a0; }
+.conversation-list .conversation-quick-clear { margin: 8px 0 0 6px; width: auto; font-size: 11px; color: var(--chat-muted); }
+.workspace-keep { width: auto !important; padding: 0 10px !important; font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .conversation-list summary h2::before { transition: none; } }

@@ -13,4 +13,14 @@
 .ask-buzu textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ask-buzu-buttons { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
 .chat-workspace .ask-buzu-buttons .chat-primary { background: var(--accent); color: var(--accent-ink); }
-.chat-composer-controls{display:flex;gap:6px;align-items:center}.chat-composer .chat-explain{padding:7px 8px;white-space:nowrap}
+.chat-composer-controls{display:flex;gap:6px;align-items:center}.chat-composer .chat-explain{display:grid;place-items:center;width:32px;height:32px;padding:0}.chat-composer .chat-explain svg{width:17px;height:17px}
+.chat-kind-note{font-size:10.5px;line-height:1.5;color:var(--panel-muted,#b2a4bd);margin:0 0 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.chat-kind-note button{font-size:10.5px;padding:1px 8px}
+
+.chat-memory-hint{display:block;margin-top:4px;opacity:.7;font-size:11px}
+.chat-memory-hint::before{content:"✦ "}
+.chat-remember-ask{margin-top:4px;padding:1px 8px;font-size:11px;opacity:.55;background:none;border:1px solid currentColor;border-radius:10px;color:inherit;cursor:pointer}
+.chat-message:hover .chat-remember-ask,.chat-remember-ask:focus-visible{opacity:.9}
+.chat-remember{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-end;margin-top:6px;font-size:12px}
+.chat-remember label{display:flex;flex-direction:column;gap:3px;flex:1 1 180px}
+.chat-remember input{font:inherit;padding:4px 6px}

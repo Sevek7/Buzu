@@ -1,0 +1,10 @@
+Buzu wake word model ("Buzu", trained 9 December 2026)
+Architecture, feature models and training code: openWakeWord by David Scripka, Apache-2.0
+(https://github.com/dscripka/openWakeWord). melspectrogram.onnx and embedding_model.onnx are
+openWakeWord v0.5.1 releases; the embedding is derived from Google's speech_embedding model (Apache-2.0).
+
+buzu.onnx was trained for Buzu on synthetic speech (Piper voices: LibriTTS-R and VCTK; Kokoro v1.0),
+room responses from the MIT Acoustical Reverberation Scene Statistics Survey, background noise from
+ESC-50 (CC BY-NC 3.0) and LibriSpeech (CC BY 4.0), and negative features from openWakeWord's ACAV100M
+feature set (CC BY-NC-SA 4.0). Because of those datasets the trained model is distributed for
+non-commercial use only, under CC BY-NC-SA 4.0 (https://creativecommons.org/licenses/by-nc-sa/4.0/).

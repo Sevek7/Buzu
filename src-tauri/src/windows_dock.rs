@@ -993,6 +993,116 @@ mod viewport_tests {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Cover {
+    Show,
+    /// Hidden until the pointer reaches the screen edge.
+    Conceal,
+    Hide,
+}
+
+/// "Hide when covered" steps aside only for a true full-screen window on this
+/// rail's own display (F11, full-screen video): normal and maximized windows,
+/// which still have a frame, leave it visible. Other modes keep hiding outright
+/// for full screen.
+fn cover_decision(
+    smart_hide: bool,
+    fullscreen: bool,
+    foreground: Option<(Rect, bool)>,
+    area: Area,
+) -> Cover {
+    let covers = foreground
+        .is_some_and(|(bounds, framed_maximized)| !framed_maximized && bounds.covers(area));
+    match (smart_hide, covers) {
+        (true, true) => Cover::Conceal,
+        (true, false) => Cover::Show,
+        (false, _) if covers || fullscreen => Cover::Hide,
+        (false, _) => Cover::Show,
+    }
+}
+
+#[cfg(test)]
+mod cover_tests {
+    use super::*;
+
+    const SECOND: Area = Area {
+        x: -2560,
+        y: -121,
+        width: 2560,
+        height: 1440,
+    };
+
+    #[test]
+    fn hide_when_covered_stays_visible_over_a_maximized_window() {
+        // A maximized Chrome on a display without a Windows taskbar: its frame
+        // bounds cover the whole display, yet it still has a frame.
+        let maximized = Rect {
+            x: -2560,
+            y: -121,
+            w: 2560,
+            h: 1440,
+        };
+        assert_eq!(
+            cover_decision(true, false, Some((maximized, true)), SECOND),
+            Cover::Show
+        );
+        let normal = Rect {
+            x: -2000,
+            y: 100,
+            w: 1200,
+            h: 1300,
+        };
+        assert_eq!(
+            cover_decision(true, false, Some((normal, false)), SECOND),
+            Cover::Show
+        );
+    }
+
+    #[test]
+    fn hide_when_covered_conceals_for_full_screen_on_its_own_display_only() {
+        let full = Rect {
+            x: -2560,
+            y: -121,
+            w: 2560,
+            h: 1440,
+        };
+        assert_eq!(
+            cover_decision(true, true, Some((full, false)), SECOND),
+            Cover::Conceal
+        );
+        let first = Area {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1200,
+        };
+        // Full screen on the second display leaves the first display's rail alone.
+        assert_eq!(
+            cover_decision(true, true, Some((full, false)), first),
+            Cover::Show
+        );
+    }
+
+    #[test]
+    fn other_modes_still_hide_for_full_screen() {
+        let full = Rect {
+            x: -2560,
+            y: -121,
+            w: 2560,
+            h: 1440,
+        };
+        assert_eq!(
+            cover_decision(false, false, Some((full, false)), SECOND),
+            Cover::Hide
+        );
+        assert_eq!(cover_decision(false, true, None, SECOND), Cover::Hide);
+        assert_eq!(
+            cover_decision(false, false, Some((full, true)), SECOND),
+            Cover::Show
+        );
+    }
+}
+
 #[cfg(test)]
 mod smart_hide_tests {
     use super::*;
@@ -1143,10 +1253,10 @@ fn layout(window: &WebviewWindow, surface: &Surface) -> Result<(), String> {
         width: display.width,
         height: display.height,
     };
-    let mut hide = !ready || blocked || snapshot.desktop.game_mode || fullscreen;
-    let active = (!hide).then(foreground_bounds).flatten();
-    hide |=
-        active.is_some_and(|(bounds, framed_maximized)| !framed_maximized && bounds.covers(area));
+    let unavailable = !ready || blocked || snapshot.desktop.gaming;
+    let active = (!unavailable).then(foreground_bounds).flatten();
+    let cover = cover_decision(taskbar.smart_hide, fullscreen, active, area);
+    let hide = unavailable || cover == Cover::Hide;
     if hide || !taskbar.genie_minimize || snapshot.settings.companion.reduced_motion {
         dock_genie::clear();
     }
@@ -1290,10 +1400,11 @@ fn layout(window: &WebviewWindow, surface: &Surface) -> Result<(), String> {
             f64::from(width) / scale,
             f64::from(height) / scale,
             19.,
+            0.,
         )?;
     }
     let smart_reveal = active
-        .filter(|_| taskbar.smart_hide && !hide)
+        .filter(|_| cover == Cover::Conceal && !hide)
         .and_then(|(bounds, _)| {
             let mut rail = Rect {
                 x,
@@ -1410,7 +1521,7 @@ pub(crate) fn activity_auto_allowed(window: &WebviewWindow) -> bool {
     let app = window.app_handle();
     let snapshot = crate::snapshot(app);
     if !window.is_visible().unwrap_or(false)
-        || snapshot.desktop.game_mode
+        || snapshot.desktop.gaming
         || crate::host(app).desktop.lock().unwrap().fullscreen
     {
         return false;
@@ -2933,7 +3044,7 @@ pub(crate) fn restore_saved(app: &AppHandle) {
             let fullscreen = crate::host(&app).desktop.lock().unwrap().fullscreen;
             if crate::taskbar_trial::shell_ready()
                 && !snapshot.suspended
-                && !snapshot.desktop.game_mode
+                && !snapshot.desktop.gaming
                 && !fullscreen
             {
                 match replace(app.clone(), true, false).await {

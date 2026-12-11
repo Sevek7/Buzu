@@ -5,6 +5,8 @@ mod activity;
 mod admin_powershell;
 mod assistant;
 mod chat;
+mod checkin;
+mod clipboard;
 mod clock_time;
 mod computer;
 mod computer_catalog;
@@ -36,10 +38,13 @@ mod dock_tray_icons;
 mod dock_wifi;
 #[cfg(windows)]
 mod dock_windows_pins;
+mod explain_key;
 mod island;
 mod island_anchor;
 mod launch_entrance;
+mod mcp_client;
 mod media;
+mod memory;
 mod notify_watch;
 mod placement;
 mod pomodoro;
@@ -275,6 +280,10 @@ fn snapshot(app: &AppHandle) -> Snapshot {
         s.settings.companion.privacy,
     );
     s.desktop.observing = s.desktop.observing && s.visible && !s.suspended;
+    #[cfg(windows)]
+    if !s.settings.companion.privacy && native.game.active(&s.settings.desktop) {
+        s.desktop.gaming = true;
+    }
     #[cfg(windows)]
     if s.visible && !s.settings.companion.privacy && native.game.hidden(&s.settings.desktop) {
         s.desktop.game_mode = true;
@@ -754,6 +763,11 @@ fn place_at(app: &AppHandle, launch_anchor: Option<PhysicalPosition<i32>>) -> Re
                 } else {
                     compact.radius
                 },
+                if layout.mode == "floating" || surface_expanded || arrival {
+                    0.
+                } else {
+                    compact.glow
+                },
             )?;
         }
         if !peeked {
@@ -1047,7 +1061,11 @@ fn set_panel(app: &AppHandle, expanded: bool, focus: bool) -> Result<(), String>
     Ok(())
 }
 pub(crate) fn shortcut_pressed(app: &AppHandle, id: u32) {
-    if tts::shortcut(app, id) || speech::shortcut(app, id) {
+    if tts::shortcut(app, id)
+        || speech::shortcut(app, id)
+        || clipboard::shortcut(app, id)
+        || explain_key::shortcut(app, id)
+    {
         return;
     }
     if host(app).shortcut_id.load(Ordering::SeqCst) != id {
@@ -1586,6 +1604,15 @@ fn set_peek(app: &AppHandle, peeked: bool) -> Result<(), String> {
     publish(app);
     Ok(())
 }
+fn dashboard_background(theme: &str) -> tauri::window::Color {
+    match theme {
+        "frost" => tauri::window::Color(240, 244, 250, 255),
+        "paper" => tauri::window::Color(249, 238, 223, 255),
+        "contrast" => tauri::window::Color(0, 0, 0, 255),
+        "aurora" => tauri::window::Color(22, 31, 46, 255),
+        _ => tauri::window::Color(27, 31, 38, 255),
+    }
+}
 fn dashboard_window_theme(theme: &str) -> tauri::Theme {
     match theme {
         "frost" | "paper" => tauri::Theme::Light,
@@ -1614,9 +1641,14 @@ async fn open_dashboard(app: &AppHandle, section: Option<&str>) -> Result<(), St
         tauri::WebviewWindowBuilder::new(app, "dashboard", tauri::WebviewUrl::App(page.into()))
             .title("Buzu · Dashboard")
             .inner_size(1040.0, 760.0)
-            .min_inner_size(700.0, 500.0)
+            .min_inner_size(720.0, 520.0)
             .resizable(true)
             .theme(Some(theme))
+            // The theme's own canvas under the page, so resizing or maximizing
+            // never shows a black edge before the page catches up.
+            .background_color(dashboard_background(
+                &snapshot(app).settings.dashboard_theme,
+            ))
             .center()
             .build()
             .map(|_| ())
@@ -1642,6 +1674,7 @@ async fn desktop_dashboard(window: WebviewWindow, section: Option<String>) -> Re
                     | "actions"
                     | "computer-tools"
                     | "welcome"
+                    | "privacy"
                     | "whats-new"
             ) || s
                 .strip_prefix("chat/")
@@ -1919,6 +1952,7 @@ fn desktop_show(window: WebviewWindow, entrance: Option<bool>) -> Result<bool, S
     if let Err(error) = show(app) {
         host(app).entrance.finish();
         let _ = place(app);
+        wake::sync(app);
         return Err(error);
     }
     if prepared {
@@ -1934,6 +1968,8 @@ fn desktop_show(window: WebviewWindow, entrance: Option<bool>) -> Result<bool, S
                             .get_webview_window("companion")
                             .and_then(|w| w.outer_position().ok());
                         let _ = place_at(&handle, anchor);
+                        // The opening held the wake word back ("Starting up").
+                        wake::sync(&handle);
                     }
                 }
             });
@@ -1945,6 +1981,9 @@ fn desktop_show(window: WebviewWindow, entrance: Option<bool>) -> Result<bool, S
 fn desktop_entrance_done(window: WebviewWindow) -> Result<(), String> {
     companion_only(&window)?;
     if host(window.app_handle()).entrance.finish() {
+        // The opening held the wake word back ("Starting up"); nothing else
+        // re-checks it, so listening would stay off until another change.
+        wake::sync(window.app_handle());
         place_at(window.app_handle(), window.outer_position().ok())?;
     }
     Ok(())
@@ -2196,6 +2235,7 @@ fn desktop_surface(
     height: f64,
     radius: f64,
     revision: u32,
+    glow: Option<bool>,
 ) -> Result<(), String> {
     shell_window(&window)?;
     let detached = window.label() == "island";
@@ -2219,11 +2259,23 @@ fn desktop_surface(
     {
         return Err("Invalid island surface".into());
     }
+    // The soft glow for unseen notifications only exists on the compact island.
+    let glow_room = if glow == Some(true) && !state.expanded && !state.peeked {
+        placement::GLOW_ROOM
+    } else {
+        0.
+    };
     #[cfg(windows)]
     if state.peeked && (window.label() == "island" || state.desktop.mode != "floating") {
         windows_lifecycle::notch_region(&window, &state.settings.companion.peek_edge)?;
     } else {
-        windows_lifecycle::surface_region(&window, width, height, radius.clamp(0.0, 60.0))?;
+        windows_lifecycle::surface_region(
+            &window,
+            width,
+            height,
+            radius.clamp(0.0, 60.0),
+            glow_room,
+        )?;
     }
     if state.expanded && !state.peeked && (detached || state.desktop.mode == "island") {
         host(window.app_handle())
@@ -2242,6 +2294,7 @@ fn desktop_surface(
             width,
             height,
             radius: radius.clamp(0.0, 60.0),
+            glow: glow_room,
         };
         let app = window.app_handle();
         let origin = window.outer_position().map_err(|e| e.to_string())?;
@@ -2344,6 +2397,12 @@ fn main() {
     if std::env::args().any(|arg| arg == wake::worker::FLAG) {
         std::process::exit(wake::worker::main());
     }
+    if std::env::args().any(|arg| arg == dictation::CHECK_FLAG) {
+        std::process::exit(dictation::check_main());
+    }
+    if std::env::args().any(|arg| arg == chat::ROUTE_CHECK_FLAG) {
+        std::process::exit(chat::route_check());
+    }
     if std::env::args().any(|arg| arg == tts::worker::FLAG) {
         std::process::exit(tts::worker::main());
     }
@@ -2393,6 +2452,9 @@ fn main() {
             chat::chat_read,
             chat::chat_delete,
             chat::chat_rename,
+            chat::chat_keep,
+            chat::chat_quick_log,
+            chat::chat_quick_clear,
             chat::chat_send,
             chat::chat_cancel,
             chat::chat_prepare_local,
@@ -2401,6 +2463,19 @@ fn main() {
             context::context_settings,
             profile::profile_get,
             profile::profile_save,
+            memory::memory_state,
+            mcp_client::mcp_state,
+            mcp_client::mcp_set_on,
+            mcp_client::mcp_save_server,
+            mcp_client::mcp_configure_server,
+            mcp_client::mcp_tool_policy,
+            mcp_client::mcp_remove_server,
+            mcp_client::mcp_discover,
+            mcp_client::mcp_clear_log,
+            mcp_client::mcp_answer,
+            memory::memory_enable,
+            memory::memory_save,
+            memory::memory_delete,
             profile::profile_forget,
             profile::profile_greeting,
             widgets::widgets_state,
@@ -2411,6 +2486,20 @@ fn main() {
             widgets::widgets_set_countdown,
             pomodoro::pomodoro_state,
             notify_watch::notify_state,
+            clipboard::clipboard_state,
+            explain_key::explain_shortcut_state,
+            checkin::checkin_state,
+            checkin::checkin_configure,
+            checkin::checkin_now,
+            checkin::checkin_clear_log,
+            chat::chat_open_link,
+            explain_key::explain_shortcut_configure,
+            clipboard::clipboard_configure,
+            clipboard::clipboard_use,
+            clipboard::clipboard_delete,
+            clipboard::clipboard_clear,
+            clipboard::clipboard_pause,
+            clipboard::clipboard_open,
             notify_watch::notify_configure,
             notify_watch::notify_request_access,
             notify_watch::notify_open_settings,
@@ -2602,6 +2691,12 @@ fn main() {
             app.manage(assistant::Service::default());
             app.manage(pomodoro::Service::new(app.path().app_config_dir()?));
             app.manage(notify_watch::Service::new(app.path().app_config_dir()?));
+            app.manage(clipboard::Service::new(
+                app.path().app_config_dir()?,
+                app.path().app_local_data_dir()?,
+            ));
+            app.manage(explain_key::Service::new(app.path().app_config_dir()?));
+            app.manage(checkin::Service::new(app.path().app_config_dir()?));
             app.manage(chat::ChatService::new(
                 app.path().app_config_dir()?.join("chat"),
             )?);
@@ -2611,6 +2706,9 @@ fn main() {
             app.manage(profile::Service::new(
                 app.path().app_config_dir()?.join("profile.json"),
             ));
+            app.manage(memory::Service::new(app.path().app_config_dir()?));
+            app.manage(mcp_client::Service::new(app.path().app_config_dir()?));
+            memory::migrate(app.handle());
             app.manage(updates::Service::new(
                 app.path().app_config_dir()?.join("updates.json"),
             ));
@@ -2721,7 +2819,10 @@ fn main() {
             media::sync_lifecycle(app.handle(), &snapshot(app.handle()));
             context::start(app.handle().clone());
             pomodoro::start(app.handle().clone());
+            checkin::start(app.handle().clone());
             notify_watch::sync(app.handle());
+            clipboard::sync(app.handle());
+            explain_key::sync(app.handle());
             updates::sync(
                 app.handle(),
                 snapshot(app.handle()).settings.companion.auto_update,
@@ -2760,6 +2861,7 @@ fn main() {
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 shutdown_owned(app);
+                clipboard::shutdown(app);
                 problem_report::clean_exit();
             }
         });

@@ -14,6 +14,8 @@ use tokio::sync::{watch, Notify};
 use tokio::time::Instant;
 
 const MAX_INBOX: usize = 100;
+/// The island's notification bell keeps the last ten; older ones are deleted.
+const KEEP_INBOX: usize = 10;
 const MINUTE: u64 = 60_000;
 const BANNER_DURATION: u64 = 7_000;
 const BANNER_COOLDOWN: u64 = 20_000;
@@ -173,7 +175,7 @@ impl Store {
     }
     fn push(&mut self, notice: Notice) {
         self.inbox.insert(0, notice);
-        self.inbox.truncate(MAX_INBOX);
+        self.inbox.truncate(KEEP_INBOX);
     }
     fn deliver_due(&mut self, at: u64) -> Delivery {
         let mut due = vec![];
@@ -278,7 +280,7 @@ impl Service {
             if metadata.len() > 512_000 {
                 return Err("Buzu context storage is too large".into());
             }
-            let store: Store = serde_json::from_slice(
+            let mut store: Store = serde_json::from_slice(
                 &fs::read(&file).map_err(|_| "Cannot read Buzu context storage")?,
             )
             .map_err(|_| "Buzu context storage is damaged")?;
@@ -295,6 +297,7 @@ impl Service {
             if let Some(source) = &store.source {
                 source.validate()?;
             }
+            store.inbox.truncate(KEEP_INBOX);
             Ok(store)
         };
         let (store, load_error) = match read() {
@@ -335,6 +338,26 @@ impl Service {
     fn revise(&self) {
         self.gate
             .send_modify(|gate| gate.revision = gate.revision.wrapping_add(1));
+    }
+
+    /// The old plain-text memory notes and switch, for moving them to the
+    /// encrypted memory (None when there is nothing to move).
+    pub(crate) fn take_notes(&self) -> Option<(bool, Vec<String>)> {
+        let store = self.store.lock().unwrap();
+        (!store.notes.is_empty() || store.memory_enabled).then(|| {
+            (
+                store.memory_enabled,
+                store.notes.iter().map(|n| n.text.clone()).collect(),
+            )
+        })
+    }
+    /// Removes the old notes once they are in the encrypted memory.
+    pub(crate) fn clear_notes(&self) {
+        let _ = self.modify(|store| {
+            store.notes.clear();
+            store.memory_enabled = false;
+            Ok(())
+        });
     }
 
     pub(crate) fn local_prompt_context(&self) -> (Vec<String>, Option<serde_json::Value>) {
@@ -461,17 +484,15 @@ pub(crate) fn context_inbox(window: WebviewWindow) -> Result<serde_json::Value, 
                     "expiresAt": banner.expires_at,
                     "title": notice.title,
                     "source": notice.source,
+                    "detail": notice.detail.chars().take(140).collect::<String>(),
+                    "reminder": notice.reminder,
                 })
             })
         })
     } else {
         None
     };
-    let limit = if window.label() == "dashboard" {
-        MAX_INBOX
-    } else {
-        3
-    };
+    let limit = KEEP_INBOX;
     Ok(serde_json::json!({
         "items": store.inbox.iter().take(limit).collect::<Vec<_>>(),
         "unread": store.inbox.iter().filter(|notice| !notice.read).count(),
@@ -479,6 +500,32 @@ pub(crate) fn context_inbox(window: WebviewWindow) -> Result<serde_json::Value, 
         "banner": banner,
         "error": service.load_error,
     }))
+}
+
+/// For check-ins: whether Buzu may get the user's attention now (Buzu shown
+/// and active, inbox not set to quiet, Windows not in Do not disturb or a
+/// presentation).
+pub(crate) fn attention_allowed(app: &AppHandle) -> bool {
+    app.try_state::<Service>().is_some_and(|service| {
+        let gate = *service.gate.borrow();
+        allows_attention(gate, &service.store.lock().unwrap().preferences)
+    })
+}
+
+/// For check-ins: titles of reminders that went off at least `older_ms` ago
+/// and are still unread, newest first.
+pub(crate) fn unread_reminders(app: &AppHandle, older_ms: u64) -> Vec<String> {
+    let Some(service) = app.try_state::<Service>() else {
+        return vec![];
+    };
+    let cutoff = now().saturating_sub(older_ms);
+    let store = service.store.lock().unwrap();
+    store
+        .inbox
+        .iter()
+        .filter(|n| n.reminder && !n.read && n.created_at <= cutoff)
+        .map(|n| n.title.clone())
+        .collect()
 }
 
 fn allows_attention(gate: Gate, prefs: &Preferences) -> bool {
@@ -601,6 +648,7 @@ pub(crate) enum Change {
         id: u64,
     },
     ReadAll,
+    ClearAll,
     Dismiss {
         id: u64,
     },
@@ -629,7 +677,11 @@ pub(crate) fn context_change(window: WebviewWindow, change: Change) -> Result<()
         // The island may mark read, snooze or finish (dismiss) a reminder.
         !matches!(
             change,
-            Change::Read { .. } | Change::ReadAll | Change::Snooze { .. } | Change::Dismiss { .. }
+            Change::Read { .. }
+                | Change::ReadAll
+                | Change::ClearAll
+                | Change::Snooze { .. }
+                | Change::Dismiss { .. }
         ),
     )?;
     let app = window.app_handle();
@@ -664,6 +716,7 @@ pub(crate) fn context_change(window: WebviewWindow, change: Change) -> Result<()
                 }
             }
             Change::ReadAll => store.inbox.iter_mut().for_each(|notice| notice.read = true),
+            Change::ClearAll => store.inbox.clear(),
             Change::Dismiss { id } => store.inbox.retain(|notice| notice.id != id),
             Change::Snooze { id } => {
                 if store.reminders.len() >= 32 {

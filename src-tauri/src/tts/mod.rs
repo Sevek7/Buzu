@@ -275,7 +275,7 @@ impl Service {
     }
 }
 
-/// Mute, zero volume, Privacy Shield or an inactive companion: stay silent.
+/// Mute, zero volume, Privacy Shield, a game or an inactive companion: stay silent.
 fn allowed(app: &AppHandle) -> bool {
     let s = crate::snapshot(app);
     !(s.settings.muted
@@ -284,7 +284,8 @@ fn allowed(app: &AppHandle) -> bool {
         || !s.visible
         || s.paused
         || s.suspended
-        || s.peeked)
+        || s.peeked
+        || s.desktop.gaming)
 }
 
 fn spawn_worker(app: &AppHandle, s: &Service) -> Result<(), String> {
@@ -699,6 +700,10 @@ pub(crate) struct Speaker {
     sentences: text::Sentences,
     heard: String,
     ended: bool,
+    /// A voice request: a long or structured answer moves to the chat.
+    voice: bool,
+    /// The answer outgrew the island's card; the rest is read in the chat.
+    long: bool,
 }
 impl Speaker {
     /// A new message always silences the previous answer. Returns a speaker
@@ -739,6 +744,8 @@ impl Speaker {
             sentences: text::Sentences::default(),
             heard: String::new(),
             ended: false,
+            voice,
+            long: false,
         })
     }
     fn current(&self) -> bool {
@@ -752,13 +759,41 @@ impl Speaker {
             return;
         }
         self.heard.push_str(delta);
-        for sentence in self.sentences.push(delta) {
+        let sentences = self.sentences.push(delta);
+        if self.overflowed() {
+            return;
+        }
+        for sentence in sentences {
             self.say(&sentence);
         }
+    }
+    /// A voice answer that outgrows the island's card stops being read aloud:
+    /// Buzu says where the rest is, once.
+    fn overflowed(&mut self) -> bool {
+        if self.long {
+            return true;
+        }
+        if !self.voice || crate::chat::fits_compact(&self.heard) {
+            return false;
+        }
+        self.long = true;
+        self.say(crate::chat::LEAD_IN);
+        true
     }
     /// The answer is complete. `content` is the saved reply: an instant answer,
     /// an action's result, or the streamed text.
     pub(crate) fn finish(mut self, content: &str) {
+        if self.long {
+            self.end();
+            return;
+        }
+        if self.voice && !crate::chat::fits_compact(content) && !self.ended && self.current() {
+            // An action's result or the final text is long: say only the lead-in.
+            self.heard = content.to_string();
+            self.overflowed();
+            self.end();
+            return;
+        }
         if !self.ended && self.current() {
             if let Some(rest) = content.strip_prefix(self.heard.as_str()) {
                 let rest = rest.to_string();

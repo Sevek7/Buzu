@@ -22,9 +22,10 @@ use windows_sys::Win32::{
     },
     UI::{
         Input::KeyboardAndMouse::{
-            GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
-            KEYEVENTF_KEYUP, VK_LWIN, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE,
-            VK_MEDIA_PREV_TRACK, VK_SHIFT, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+            GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD,
+            KEYBDINPUT, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VK_LWIN, VK_MEDIA_NEXT_TRACK,
+            VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_SHIFT, VK_VOLUME_DOWN, VK_VOLUME_MUTE,
+            VK_VOLUME_UP,
         },
         Shell::ShellExecuteW,
         WindowsAndMessaging::{
@@ -163,6 +164,9 @@ pub(crate) fn press_keys(keys: &[u16]) -> Result<(), String> {
         Anonymous: INPUT_0 {
             ki: KEYBDINPUT {
                 wVk: key,
+                // The hardware scan code too: keyboard tools (remappers,
+                // AutoHotkey) can mistake a shortcut without one for typing.
+                wScan: unsafe { MapVirtualKeyW(key as u32, MAPVK_VK_TO_VSC) } as u16,
                 dwFlags: if released { KEYEVENTF_KEYUP } else { 0 },
                 ..Default::default()
             },

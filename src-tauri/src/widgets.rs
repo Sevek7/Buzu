@@ -407,7 +407,15 @@ pub(crate) fn widgets_set_location(
 #[tauri::command]
 pub(crate) async fn widgets_weather(window: WebviewWindow) -> Result<Option<Weather>, String> {
     check(&window)?;
-    let service = window.state::<Service>();
+    weather(window.app_handle()).await
+}
+
+/// The chosen city's weather (cached 30 minutes), or None without a city.
+pub(crate) async fn weather(app: &AppHandle) -> Result<Option<Weather>, String> {
+    if private(app) {
+        return Err("Turn Privacy Shield off to use widgets".into());
+    }
+    let service = app.state::<Service>();
     let Some(location) = service.store.lock().unwrap().location.clone() else {
         return Ok(None);
     };
@@ -440,12 +448,42 @@ pub(crate) async fn widgets_weather(window: WebviewWindow) -> Result<Option<Weat
     )
     .map_err(|_| "Invalid location")?;
     let bytes = service.get(url).await?;
-    if private(window.app_handle()) {
+    if private(app) {
         return Err("Turn Privacy Shield off to use widgets".into());
     }
     let weather = parse_forecast(&bytes, &location.name, now_ms())?;
     *service.weather.lock().unwrap() = Some(weather.clone());
     Ok(Some(weather))
+}
+
+/// A short spoken description, e.g. "In Cairo it's 21°C and partly cloudy,
+/// with a high of 24 and a low of 15."
+pub(crate) fn describe(w: &Weather, fahrenheit: bool) -> String {
+    let t = |c: f64| {
+        let v = if fahrenheit { c * 9.0 / 5.0 + 32.0 } else { c };
+        format!("{}", v.round() as i64)
+    };
+    let sky = match w.code {
+        0 => "clear",
+        1 => "mostly clear",
+        2 => "partly cloudy",
+        3 => "cloudy",
+        45 | 48 => "foggy",
+        51..=57 => "drizzling",
+        61..=67 | 80..=82 => "raining",
+        71..=77 | 85 | 86 => "snowing",
+        95..=99 => "stormy",
+        _ => "",
+    };
+    let unit = if fahrenheit { "°F" } else { "°C" };
+    let mut out = format!("In {} it's {}{unit}", w.location, t(w.temperature));
+    if !sky.is_empty() {
+        out += &format!(" and {sky}");
+    }
+    if let (Some(high), Some(low)) = (w.high, w.low) {
+        out += &format!(", with a high of {} and a low of {}", t(high), t(low));
+    }
+    out + "."
 }
 
 /// One CPU/RAM sample; the island calls this every two seconds only while the widget is visible.
