@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="115" height="35" viewBox="0 0 115 35" role="img" aria-label="3 GitHub stars"><title>3 GitHub stars</title>
+<defs><linearGradient id="d" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2e2050"/><stop offset="1" stop-color="#140d26"/></linearGradient>
+<linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset="1" stop-color="#e8a400"/></linearGradient>
+<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity=".06"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<filter id="s" x="-10%" y="-20%" width="120%" height="160%"><feDropShadow dx="0" dy="2" stdDeviation="1.6" flood-color="#000" flood-opacity=".45"/></filter>
+<clipPath id="r"><rect width="109" height="28" rx="7"/></clipPath></defs>
+<g transform="translate(3 2)"><g filter="url(#s)"><rect width="109" height="28" rx="7" fill="url(#d)"/></g>
+<g clip-path="url(#r)"><rect x="79" width="30" height="28" fill="url(#a)"/><rect x="79" width="1" height="28" fill="#fff" fill-opacity=".25"/><rect width="109" height="28" fill="url(#g)"/></g>
+<rect x=".5" y=".5" width="108" height="27" rx="6.5" fill="none" stroke="#fff" stroke-opacity=".16"/>
+<svg x="10" y="7" width="14" height="14" viewBox="0 0 24 24"><path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z" fill="url(#a)"/></svg>
+<g font-family="Verdana,DejaVu Sans,Geneva,sans-serif" font-size="10" letter-spacing=".9" text-rendering="geometricPrecision"><text x="31" y="19.2" fill="#000" fill-opacity=".45">STARS</text><text x="31" y="18" fill="#fff">STARS</text><text x="90" y="19.2" fill="#000" fill-opacity=".45" font-weight="bold">3</text><text x="90" y="18" fill="#fff" font-weight="bold">3</text></g></g></svg>
