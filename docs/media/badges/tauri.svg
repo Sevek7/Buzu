@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="113" height="35" viewBox="0 0 113 35" role="img" aria-label="Tauri 2"><title>Tauri 2</title>
+<defs><linearGradient id="d" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2e2050"/><stop offset="1" stop-color="#140d26"/></linearGradient>
+<linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffc131"/><stop offset="1" stop-color="#24c8db"/></linearGradient>
+<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity=".06"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<filter id="s" x="-10%" y="-20%" width="120%" height="160%"><feDropShadow dx="0" dy="2" stdDeviation="1.6" flood-color="#000" flood-opacity=".45"/></filter>
+<clipPath id="r"><rect width="107" height="28" rx="7"/></clipPath></defs>
+<g transform="translate(3 2)"><g filter="url(#s)"><rect width="107" height="28" rx="7" fill="url(#d)"/></g>
+<g clip-path="url(#r)"><rect x="77" width="30" height="28" fill="url(#a)"/><rect x="77" width="1" height="28" fill="#fff" fill-opacity=".25"/><rect width="107" height="28" fill="url(#g)"/></g>
+<rect x=".5" y=".5" width="106" height="27" rx="6.5" fill="none" stroke="#fff" stroke-opacity=".16"/>
+<svg x="10" y="7" width="14" height="14" viewBox="0 0 24 24"><path d="M13.912 0a8.72 8.72 0 0 0-8.308 6.139c1.05-.515 2.18-.845 3.342-.976 2.415-3.363 7.4-3.412 9.88-.097 2.48 3.315 1.025 8.084-2.883 9.45a6.131 6.131 0 0 1-.3 2.762 8.72 8.72 0 0 0 3.01-1.225A8.72 8.72 0 0 0 13.913 0zm.082 6.451a2.284 2.284 0 1 0-.15 4.566 2.284 2.284 0 0 0 .15-4.566zm-5.629.27a8.72 8.72 0 0 0-3.031 1.235 8.72 8.72 0 1 0 13.06 9.9131 10.173 10.174 0 0 1-3.343.965 6.125 6.125 0 1 1-7.028-9.343 6.114 6.115 0 0 1 .342-2.772zm1.713 6.27a2.284 2.284 0 0 0-2.284 2.283 2.284 2.284 0 0 0 2.284 2.284 2.284 2.284 0 0 0 2.284-2.284 2.284 2.284 0 0 0-2.284-2.284z" fill="url(#a)"/></svg>
+<g font-family="Verdana,DejaVu Sans,Geneva,sans-serif" font-size="10" letter-spacing=".9" text-rendering="geometricPrecision"><text x="31" y="19.2" fill="#000" fill-opacity=".45" >TAURI</text><text x="31" y="18" fill="#fff" >TAURI</text><text x="88" y="19.2" fill="#000" fill-opacity=".45" font-weight="bold">2</text><text x="88" y="18" fill="#fff" font-weight="bold">2</text></g></g></svg>
