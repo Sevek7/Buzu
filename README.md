@@ -7,15 +7,15 @@
 <h3 align="center">A free AI desktop companion for Windows.<br>Talk to him, chat with a private local AI, and get a Dynamic Island and a smarter taskbar.</h3>
 
 <p align="center">
-  <a href="https://github.com/Sevek7/Buzu/releases/latest"><img src="docs/media/badges/windows.svg" alt="Windows 10 and 11" height="33"></a>
-  <img src="docs/media/badges/free.svg" alt="Free forever" height="33">
-  <a href="#-privacy"><img src="docs/media/badges/local-ai.svg" alt="AI runs on your PC" height="33"></a>
-  <img src="docs/media/badges/voice.svg" alt="Voice: Hey Buzu" height="33">
+  <a href="https://github.com/Sevek7/Buzu/releases/latest"><img src="docs/media/badges/windows.svg" alt="Windows 10 and 11"></a>
+  <img src="docs/media/badges/free.svg" alt="Free forever">
+  <a href="#-privacy"><img src="docs/media/badges/local-ai.svg" alt="AI runs on your PC"></a>
+  <img src="docs/media/badges/voice.svg" alt="Voice: Hey Buzu">
   <br>
-  <a href="https://v2.tauri.app"><img src="docs/media/badges/tauri.svg" alt="Tauri 2" height="33"></a>
-  <img src="docs/media/badges/rust.svg" alt="Rust" height="33">
-  <img src="docs/media/badges/vue.svg" alt="Vue 3" height="33">
-  <a href="LICENSE"><img src="docs/media/badges/gpl.svg" alt="License GPL-3.0" height="33"></a>
+  <a href="https://v2.tauri.app"><img src="docs/media/badges/tauri.svg" alt="Tauri 2"></a>
+  <img src="docs/media/badges/rust.svg" alt="Rust">
+  <img src="docs/media/badges/vue.svg" alt="Vue 3">
+  <a href="LICENSE"><img src="docs/media/badges/gpl.svg" alt="License GPL-3.0"></a>
   <br>
   <a href="https://github.com/Sevek7/Buzu/releases/latest"><img src="https://img.shields.io/github/v/release/Sevek7/Buzu?label=version&color=ff7a18&style=for-the-badge&labelColor=21163b&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0yMS40IDExLjZsLTktOUEyIDIgMCAwIDAgMTEgMkg0YTIgMiAwIDAgMC0yIDJ2N2MwIC42LjIgMS4xLjYgMS40bDkgOWMuNC40LjkuNiAxLjQuNnMxLS4yIDEuNC0uNmw3LTdjLjQtLjQuNi0uOS42LTEuNHMtLjItMS0uNi0xLjR6TTUuNSA3QTEuNSAxLjUgMCAxIDEgNyA1LjUgMS41IDEuNSAwIDAgMSA1LjUgN3oiLz48L3N2Zz4%3D" alt="Latest version"></a>
   <a href="https://github.com/Sevek7/Buzu/releases"><img src="https://img.shields.io/github/downloads/Sevek7/Buzu/total?label=downloads&color=ec4899&style=for-the-badge&labelColor=21163b&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0xMiAzYTEgMSAwIDAgMSAxIDF2OS42bDMuMy0zLjNhMSAxIDAgMSAxIDEuNCAxLjRsLTUgNWExIDEgMCAwIDEtMS40IDBsLTUtNWExIDEgMCAxIDEgMS40LTEuNGwzLjMgMy4zVjRhMSAxIDAgMCAxIDEtMXpNNCAxOWExIDEgMCAwIDEgMSAxaDE0YTEgMSAwIDEgMSAyIDAgMiAyIDAgMCAxLTIgMkg1YTIgMiAwIDAgMS0yLTIgMSAxIDAgMCAxIDEtMXoiLz48L3N2Zz4%3D" alt="Downloads"></a>
